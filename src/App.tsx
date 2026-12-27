@@ -1,0 +1,263 @@
+import { Theme } from "@carbon/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Provider as JotaiProvider, useAtomValue, useSetAtom } from "jotai";
+import { useCallback, useEffect, useMemo } from "react";
+import { Route, Router, Switch, useLocation } from "wouter";
+import { AppShell } from "@/components/AppShell";
+import { TicketDrawer } from "@/components/TicketDrawer";
+import { DeskLiveSync, useDeskLive } from "@/hooks/useDeskLive";
+import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
+import type { JobshopLinkKind } from "@/lib/jobshopLinks";
+import { carbonThemeAtom, inspectedTicketIdAtom } from "@/state/atoms";
+import { AttentionView } from "@/views/AttentionView";
+import { ChatWorkspace } from "@/views/ChatWorkspace";
+import { GatewaysView } from "@/views/GatewaysView";
+import { ImprovementsView } from "@/views/ImprovementsView";
+import { OverviewView } from "@/views/OverviewView";
+import { SystemView } from "@/views/SystemView";
+import { WorkView } from "@/views/WorkView";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      retry: 1,
+    },
+  },
+});
+
+function resolveRouterBase(): string {
+  if (typeof document === "undefined") return "";
+  const baseEl = document.querySelector("base[href]");
+  if (!baseEl) return "";
+  try {
+    const pathname = new URL(baseEl.getAttribute("href") || "/", window.location.origin).pathname;
+    const trimmed = pathname.replace(/\/+$/, "");
+    return trimmed === "/" ? "" : trimmed;
+  } catch {
+    return "";
+  }
+}
+
+function RoomRoute({
+  roomRef,
+  onSelectChat,
+  onJobshopLink,
+  onBackHome,
+}: {
+  roomRef: string;
+  onSelectChat: (chat: ChatSession) => void;
+  onJobshopLink: (kind: JobshopLinkKind, id: string) => void;
+  onBackHome: () => void;
+}) {
+  const { chats } = useDeskLive();
+  const decoded = decodeURIComponent(roomRef);
+  const resolved = useMemo(() => {
+    const lower = decoded.toLowerCase();
+    return (
+      chats.find(
+        (c) =>
+          c.id === decoded ||
+          c.key === decoded ||
+          c.key === `room:${decoded}` ||
+          (c.room && c.title?.toLowerCase() === lower),
+      ) || null
+    );
+  }, [chats, decoded]);
+
+  return (
+    <ChatWorkspace
+      sessionId={resolved?.id ?? decoded}
+      onSelectChat={onSelectChat}
+      onJobshopLink={onJobshopLink}
+      onBackHome={onBackHome}
+    />
+  );
+}
+
+function DeskAppInner() {
+  const theme = useAtomValue(carbonThemeAtom);
+  const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
+  const [location, setLocation] = useLocation();
+  const { refresh } = useDeskLive();
+
+  // Handle legacy Desk query params (?view=, ?chat=, ?room=, ?session=, ?ticket=)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const ticket = params.get("ticket") || params.get("ref");
+    if (ticket) setInspectTicket(ticket);
+
+    const chat = params.get("chat");
+    const room = params.get("room");
+    const session = params.get("session");
+    const view = params.get("view");
+
+    if (chat) {
+      setLocation(`/chat/${encodeURIComponent(chat)}`, { replace: true });
+    } else if (room) {
+      setLocation(`/room/${encodeURIComponent(room)}`, { replace: true });
+    } else if (session) {
+      setLocation(`/session/${encodeURIComponent(session)}`, { replace: true });
+    } else if (view === "attention") {
+      setLocation("/attention", { replace: true });
+    } else if (view === "work" || view === "trace") {
+      setLocation("/work", { replace: true });
+    } else if (view === "system") {
+      setLocation("/system", { replace: true });
+    }
+  }, [setInspectTicket, setLocation]);
+
+  // Global Cmd/Ctrl+K shortcut returns to Overview & quick composer
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setLocation("/");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setLocation]);
+
+  const handleSelectChat = useCallback(
+    (chat: ChatSession) => {
+      setLocation(`/chat/${encodeURIComponent(chat.id)}`);
+    },
+    [setLocation],
+  );
+
+  const handleWatchSession = useCallback(
+    (sessionId: string) => {
+      setLocation(`/session/${encodeURIComponent(sessionId)}`);
+    },
+    [setLocation],
+  );
+
+  const handleOpenAttentionItem = useCallback(
+    async (item: AttentionItem) => {
+      const res = await deskClient.openAttentionChat({
+        kind: item.kind,
+        id: item.id,
+        title: item.title,
+        why: item.why,
+      });
+      void refresh();
+      if (res.session) {
+        setLocation(`/chat/${encodeURIComponent(res.session)}`);
+      }
+    },
+    [refresh, setLocation],
+  );
+
+  const handleJobshopLink = useCallback(
+    (kind: JobshopLinkKind, id: string) => {
+      if (kind === "ticket") {
+        setInspectTicket(id);
+      } else if (kind === "session") {
+        setLocation(`/session/${encodeURIComponent(id)}`);
+      } else if (kind === "room") {
+        setLocation(`/room/${encodeURIComponent(id)}`);
+      }
+    },
+    [setInspectTicket, setLocation],
+  );
+
+  const activeChatId = useMemo(() => {
+    const match = location.match(/^\/chat\/([^/]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  }, [location]);
+
+  return (
+    <Theme theme={theme} className="js-theme-root">
+      <AppShell
+        activeChatId={activeChatId}
+        onSelectChat={handleSelectChat}
+        onOpenAttentionItem={handleOpenAttentionItem}
+      >
+        <Switch>
+          <Route path="/">
+            {() => (
+              <OverviewView
+                onSelectChat={handleSelectChat}
+                onOpenAttentionItem={handleOpenAttentionItem}
+              />
+            )}
+          </Route>
+          <Route path="/chat/:id">
+            {(params) => (
+              <ChatWorkspace
+                sessionId={decodeURIComponent(params.id)}
+                onSelectChat={handleSelectChat}
+                onJobshopLink={handleJobshopLink}
+                onBackHome={() => setLocation("/")}
+              />
+            )}
+          </Route>
+          <Route path="/room/:ref">
+            {(params) => (
+              <RoomRoute
+                roomRef={params.ref}
+                onSelectChat={handleSelectChat}
+                onJobshopLink={handleJobshopLink}
+                onBackHome={() => setLocation("/")}
+              />
+            )}
+          </Route>
+          <Route path="/session/:id">
+            {(params) => (
+              <ChatWorkspace
+                sessionId={decodeURIComponent(params.id)}
+                watchOnly
+                onSelectChat={handleSelectChat}
+                onJobshopLink={handleJobshopLink}
+                onBackHome={() => setLocation("/")}
+              />
+            )}
+          </Route>
+          <Route path="/attention">
+            {() => (
+              <AttentionView
+                onOpenAttentionItem={handleOpenAttentionItem}
+                onSelectChat={handleSelectChat}
+              />
+            )}
+          </Route>
+          <Route path="/work" component={WorkView} />
+          <Route path="/system" component={SystemView} />
+          <Route path="/gateways" component={GatewaysView} />
+          <Route path="/improvements" component={ImprovementsView} />
+          <Route>
+            {() => (
+              <OverviewView
+                onSelectChat={handleSelectChat}
+                onOpenAttentionItem={handleOpenAttentionItem}
+              />
+            )}
+          </Route>
+        </Switch>
+      </AppShell>
+
+      <TicketDrawer
+        onSelectChat={handleSelectChat}
+        onWatchSession={handleWatchSession}
+        onJobshopLink={handleJobshopLink}
+      />
+    </Theme>
+  );
+}
+
+export function App() {
+  const routerBase = useMemo(() => resolveRouterBase(), []);
+  return (
+    <QueryClientProvider client={queryClient}>
+      <JotaiProvider>
+        <DeskLiveSync>
+          <Router base={routerBase}>
+            <DeskAppInner />
+          </Router>
+        </DeskLiveSync>
+      </JotaiProvider>
+    </QueryClientProvider>
+  );
+}

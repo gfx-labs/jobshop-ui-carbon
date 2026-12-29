@@ -25,8 +25,9 @@ import { useMemo, useState } from "react";
 import { InlineText } from "@/components/InlineText";
 import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
 import { deskClient, type Ticket } from "@/lib/client";
-import type { JobshopLinkKind } from "@/lib/jobshopLinks";
+import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
 import { runSummary, stepLabel, ticketExternalRefs } from "@/lib/runs";
+import { timestampSortValue, useTableSort } from "@/lib/tableSort";
 import { formatRelativeTime } from "@/lib/utils";
 import { inspectedTicketIdAtom } from "@/state/atoms";
 
@@ -102,6 +103,47 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
     });
   }, [ticketsQ.data, query]);
 
+  const runSortAccessors = useMemo(
+    () => ({
+      id: (r: (typeof filteredRuns)[number]) => runSummary(r).id,
+      title: (r: (typeof filteredRuns)[number]) => plainInlineText(runSummary(r).title),
+      project: (r: (typeof filteredRuns)[number]) => runSummary(r).project || "",
+      workflow: (r: (typeof filteredRuns)[number]) => runSummary(r).workflow || "",
+      state: (r: (typeof filteredRuns)[number]) => runSummary(r).state || "",
+      steps: (r: (typeof filteredRuns)[number]) => r.steps?.length ?? 0,
+      refs: (r: (typeof filteredRuns)[number]) =>
+        runSummary(r)
+          .externalRefs.map((e) => `${e.provider}: ${e.label}`)
+          .join(", "),
+    }),
+    [],
+  );
+  const { sorted: sortedRuns, headerSortProps: runHeaderSortProps } = useTableSort(
+    filteredRuns,
+    runSortAccessors,
+  );
+
+  const ticketSortAccessors = useMemo(
+    () => ({
+      id: (t: Ticket) => t.id,
+      kind: (t: Ticket) => t.kind || "",
+      title: (t: Ticket) => plainInlineText(t.title),
+      project: (t: Ticket) => t.project || "",
+      status: (t: Ticket) => t.status || "",
+      pool: (t: Ticket) => t.pool || "",
+      refs: (t: Ticket) =>
+        ticketExternalRefs(t.meta)
+          .map((r) => `${r.provider}: ${r.label}`)
+          .join(", "),
+      updated: (t: Ticket) => timestampSortValue(t.updated_at),
+    }),
+    [],
+  );
+  const { sorted: sortedTickets, headerSortProps: ticketHeaderSortProps } = useTableSort(
+    filteredTickets,
+    ticketSortAccessors,
+  );
+
   return (
     <>
       <div className="js-page-header">
@@ -145,31 +187,35 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
             {/* Active Runs Tab */}
             <TabPanel>
               <DataTable
-                rows={filteredRuns.map((r) => ({ id: r.run.id }))}
+                rows={sortedRuns.map((r) => ({ id: r.run.id }))}
                 headers={RUN_HEADERS}
                 size="md"
               >
                 {({ headers, getHeaderProps, getTableProps }) => (
                   <TableContainer>
-                    <Table {...getTableProps()}>
+                    <Table {...getTableProps()} isSortable>
                       <TableHead>
                         <TableRow>
                           {headers.map((header) => (
-                            <TableHeader {...getHeaderProps({ header })} key={header.key}>
+                            <TableHeader
+                              {...getHeaderProps({ header })}
+                              {...runHeaderSortProps(header.key)}
+                              key={header.key}
+                            >
                               {header.header}
                             </TableHeader>
                           ))}
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {filteredRuns.length === 0 ? (
+                        {sortedRuns.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
                               <span className="js-muted">No matching active runs.</span>
                             </TableCell>
                           </TableRow>
                         ) : (
-                          filteredRuns.map((r) => {
+                          sortedRuns.map((r) => {
                             const info = runSummary(r);
                             return (
                               <TableRow
@@ -277,31 +323,35 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
                 />
               ) : (
                 <DataTable
-                  rows={filteredTickets.map((t) => ({ id: t.id }))}
+                  rows={sortedTickets.map((t) => ({ id: t.id }))}
                   headers={TICKET_HEADERS}
                   size="md"
                 >
                   {({ headers, getHeaderProps, getTableProps }) => (
                     <TableContainer>
-                      <Table {...getTableProps()}>
+                      <Table {...getTableProps()} isSortable>
                         <TableHead>
                           <TableRow>
                             {headers.map((header) => (
-                              <TableHeader {...getHeaderProps({ header })} key={header.key}>
+                              <TableHeader
+                                {...getHeaderProps({ header })}
+                                {...ticketHeaderSortProps(header.key)}
+                                key={header.key}
+                              >
                                 {header.header}
                               </TableHeader>
                             ))}
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {filteredTickets.length === 0 ? (
+                          {sortedTickets.length === 0 ? (
                             <TableRow>
                               <TableCell colSpan={headers.length}>
                                 <span className="js-muted">No matching tickets.</span>
                               </TableCell>
                             </TableRow>
                           ) : (
-                            filteredTickets.map((t) => {
+                            sortedTickets.map((t) => {
                               const refs = ticketExternalRefs(t.meta);
                               return (
                                 <TableRow

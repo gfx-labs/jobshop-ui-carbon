@@ -26,8 +26,6 @@ import {
   HeaderGlobalBar,
   HeaderMenuButton,
   HeaderName,
-  HeaderNavigation,
-  HeaderMenuItem,
   InlineNotification,
   ModalBody,
   ModalFooter,
@@ -207,6 +205,7 @@ export function AppShell({
       <Header aria-label="Jobshop Desk">
         <HeaderMenuButton
           aria-label={sideNavExpanded ? "Hide navigation" : "Show navigation"}
+          isCollapsible
           isActive={sideNavExpanded}
           onClick={() => setSideNavExpanded((v) => !v)}
         />
@@ -220,29 +219,6 @@ export function AppShell({
         >
           Jobshop Desk
         </HeaderName>
-        <HeaderNavigation aria-label="Primary navigation">
-          <HeaderMenuItem isActive={isNav("/")} onClick={() => setLocation("/")}>
-            Overview
-          </HeaderMenuItem>
-          <HeaderMenuItem isActive={isNav("/attention")} onClick={() => setLocation("/attention")}>
-            Attention {attention.length > 0 ? `(${attention.length})` : ""}
-          </HeaderMenuItem>
-          <HeaderMenuItem isActive={isNav("/work")} onClick={() => setLocation("/work")}>
-            Work {runs.length > 0 ? `(${runs.length})` : ""}
-          </HeaderMenuItem>
-          <HeaderMenuItem isActive={isNav("/system")} onClick={() => setLocation("/system")}>
-            System
-          </HeaderMenuItem>
-          <HeaderMenuItem isActive={isNav("/gateways")} onClick={() => setLocation("/gateways")}>
-            Gateways
-          </HeaderMenuItem>
-          <HeaderMenuItem
-            isActive={isNav("/improvements")}
-            onClick={() => setLocation("/improvements")}
-          >
-            Learnings
-          </HeaderMenuItem>
-        </HeaderNavigation>
         <HeaderGlobalBar>
           <HeaderGlobalAction
             aria-label={connection === "connected" ? "Live stream connected" : "Live stream status"}
@@ -280,20 +256,8 @@ export function AppShell({
           aria-label="Workspace navigation"
           className={cx("js-sidenav", !sideNavExpanded && "js-sidenav--hidden")}
         >
-          <div
-            style={{ padding: "0.75rem", borderBottom: "1px solid var(--cds-border-subtle-01)" }}
-          >
-            <Search
-              size="sm"
-              labelText="Filter rooms and chats"
-              placeholder="Filter rooms & chats…"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
-          </div>
-
           <div className="js-sidenav-scroll">
-            {/* Compact views */}
+            {/* Primary navigation */}
             <div className="js-sidenav-section">
               <span>Views</span>
               <span className={cx("js-status-dot", dotClass)} title={`Stream: ${connection}`} />
@@ -357,8 +321,20 @@ export function AppShell({
               <span className="js-sidenav-item-label">Learnings</span>
             </button>
 
+            <div className="js-sidenav-divider" />
+
+            <div className="js-sidenav-search">
+              <Search
+                size="sm"
+                labelText="Filter rooms and chats"
+                placeholder="Filter rooms & chats…"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+            </div>
+
             {/* Rooms & threads */}
-            <div className="js-sidenav-section" style={{ marginTop: "0.75rem" }}>
+            <div className="js-sidenav-section">
               <span>Rooms ({grouped.rooms.length})</span>
               {admin && (
                 <Button

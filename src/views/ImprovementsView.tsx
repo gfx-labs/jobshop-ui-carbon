@@ -20,10 +20,12 @@ import {
 } from "@carbon/react";
 import { useQuery } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
+import { useMemo } from "react";
 import { InlineText } from "@/components/InlineText";
 import { deskKeys } from "@/hooks/useDeskLive";
 import { deskClient } from "@/lib/client";
-import type { JobshopLinkKind } from "@/lib/jobshopLinks";
+import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
+import { timestampSortValue, useTableSort } from "@/lib/tableSort";
 import { formatRelativeTime } from "@/lib/utils";
 import { inspectedTicketIdAtom } from "@/state/atoms";
 
@@ -59,8 +61,41 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
     staleTime: 20_000,
   });
 
-  const learnings = impQ.data?.learnings ?? [];
-  const edits = impQ.data?.edits ?? [];
+  const learnings = useMemo(() => impQ.data?.learnings ?? [], [impQ.data?.learnings]);
+  const edits = useMemo(() => impQ.data?.edits ?? [], [impQ.data?.edits]);
+
+  const learningSortAccessors = useMemo(
+    () => ({
+      id: (l: (typeof learnings)[number]) => l.id,
+      kind: (l: (typeof learnings)[number]) => l.kind,
+      summary: (l: (typeof learnings)[number]) => plainInlineText(l.summary),
+      scope: (l: (typeof learnings)[number]) => l.scope,
+      status: (l: (typeof learnings)[number]) => l.status,
+      ticket: (l: (typeof learnings)[number]) => l.ticket || "",
+      created: (l: (typeof learnings)[number]) => timestampSortValue(l.created_at),
+    }),
+    [],
+  );
+  const { sorted: sortedLearnings, headerSortProps: learningHeaderSortProps } = useTableSort(
+    learnings,
+    learningSortAccessors,
+  );
+
+  const editSortAccessors = useMemo(
+    () => ({
+      id: (e: (typeof edits)[number]) => e.id,
+      path: (e: (typeof edits)[number]) => e.path || "",
+      state: (e: (typeof edits)[number]) => e.state,
+      pr: (e: (typeof edits)[number]) => e.pr || "",
+      reason: (e: (typeof edits)[number]) => (e.reason ? plainInlineText(e.reason) : ""),
+      created: (e: (typeof edits)[number]) => timestampSortValue(e.created_at),
+    }),
+    [],
+  );
+  const { sorted: sortedEdits, headerSortProps: editHeaderSortProps } = useTableSort(
+    edits,
+    editSortAccessors,
+  );
 
   return (
     <>
@@ -99,31 +134,35 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
             <TabPanels>
               <TabPanel>
                 <DataTable
-                  rows={learnings.map((l) => ({ id: String(l.id) }))}
+                  rows={sortedLearnings.map((l) => ({ id: String(l.id) }))}
                   headers={LEARNING_HEADERS}
                   size="md"
                 >
                   {({ headers, getHeaderProps, getTableProps }) => (
                     <TableContainer>
-                      <Table {...getTableProps()}>
+                      <Table {...getTableProps()} isSortable>
                         <TableHead>
                           <TableRow>
                             {headers.map((header) => (
-                              <TableHeader {...getHeaderProps({ header })} key={header.key}>
+                              <TableHeader
+                                {...getHeaderProps({ header })}
+                                {...learningHeaderSortProps(header.key)}
+                                key={header.key}
+                              >
                                 {header.header}
                               </TableHeader>
                             ))}
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {learnings.length === 0 ? (
+                          {sortedLearnings.length === 0 ? (
                             <TableRow>
                               <TableCell colSpan={headers.length}>
                                 <span className="js-muted">No learnings recorded yet.</span>
                               </TableCell>
                             </TableRow>
                           ) : (
-                            learnings.map((l) => (
+                            sortedLearnings.map((l) => (
                               <TableRow key={l.id}>
                                 <TableCell className="js-mono">#{l.id}</TableCell>
                                 <TableCell>
@@ -182,31 +221,35 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
 
               <TabPanel>
                 <DataTable
-                  rows={edits.map((e) => ({ id: String(e.id) }))}
+                  rows={sortedEdits.map((e) => ({ id: String(e.id) }))}
                   headers={EDIT_HEADERS}
                   size="md"
                 >
                   {({ headers, getHeaderProps, getTableProps }) => (
                     <TableContainer>
-                      <Table {...getTableProps()}>
+                      <Table {...getTableProps()} isSortable>
                         <TableHead>
                           <TableRow>
                             {headers.map((header) => (
-                              <TableHeader {...getHeaderProps({ header })} key={header.key}>
+                              <TableHeader
+                                {...getHeaderProps({ header })}
+                                {...editHeaderSortProps(header.key)}
+                                key={header.key}
+                              >
                                 {header.header}
                               </TableHeader>
                             ))}
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {edits.length === 0 ? (
+                          {sortedEdits.length === 0 ? (
                             <TableRow>
                               <TableCell colSpan={headers.length}>
                                 <span className="js-muted">No memory edits recorded yet.</span>
                               </TableCell>
                             </TableRow>
                           ) : (
-                            edits.map((e) => (
+                            sortedEdits.map((e) => (
                               <TableRow key={e.id}>
                                 <TableCell className="js-mono">#{e.id}</TableCell>
                                 <TableCell className="js-mono">{e.path || "—"}</TableCell>

@@ -23,9 +23,10 @@ import {
   Toggle,
 } from "@carbon/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
 import { deskClient, type GatewayRecord, type RoomBinding } from "@/lib/client";
+import { timestampSortValue, useTableSort } from "@/lib/tableSort";
 import { formatRelativeTime } from "@/lib/utils";
 
 const GATEWAY_HEADERS = [
@@ -140,8 +141,39 @@ export function GatewaysView() {
     }
   }
 
-  const gateways = gatewaysQ.data ?? [];
-  const bindings = bindingsQ.data ?? [];
+  const gateways = useMemo(() => gatewaysQ.data ?? [], [gatewaysQ.data]);
+  const bindings = useMemo(() => bindingsQ.data ?? [], [bindingsQ.data]);
+
+  const gatewaySortAccessors = useMemo(
+    () => ({
+      name: (g: GatewayRecord) => g.name,
+      kind: (g: GatewayRecord) => g.kind,
+      label: (g: GatewayRecord) => g.label || "",
+      status: (g: GatewayRecord) =>
+        g.enabled ? (g.error ? "error" : g.status || "enabled") : "disabled",
+      seen: (g: GatewayRecord) => timestampSortValue(g.last_seen_at),
+    }),
+    [],
+  );
+  const { sorted: sortedGateways, headerSortProps: gatewayHeaderSortProps } = useTableSort(
+    gateways,
+    gatewaySortAccessors,
+  );
+
+  const bindingSortAccessors = useMemo(
+    () => ({
+      gateway: (b: RoomBinding) => b.gateway,
+      channel: (b: RoomBinding) => (b.label ? `${b.channel} ${b.label}` : b.channel),
+      session: (b: RoomBinding) => b.session,
+      direction: (b: RoomBinding) => b.direction,
+      relay: (b: RoomBinding) => b.relay_humans,
+    }),
+    [],
+  );
+  const { sorted: sortedBindings, headerSortProps: bindingHeaderSortProps } = useTableSort(
+    bindings,
+    bindingSortAccessors,
+  );
 
   return (
     <>
@@ -191,31 +223,35 @@ export function GatewaysView() {
               <InlineLoading description="Loading gateways…" />
             ) : (
               <DataTable
-                rows={gateways.map((g) => ({ id: g.name }))}
+                rows={sortedGateways.map((g) => ({ id: g.name }))}
                 headers={GATEWAY_HEADERS}
                 size="md"
               >
                 {({ headers, getHeaderProps, getTableProps }) => (
                   <TableContainer>
-                    <Table {...getTableProps()}>
+                    <Table {...getTableProps()} isSortable>
                       <TableHead>
                         <TableRow>
                           {headers.map((header) => (
-                            <TableHeader {...getHeaderProps({ header })} key={header.key}>
+                            <TableHeader
+                              {...getHeaderProps({ header })}
+                              {...gatewayHeaderSortProps(header.key)}
+                              key={header.key}
+                            >
                               {header.header}
                             </TableHeader>
                           ))}
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {gateways.length === 0 ? (
+                        {sortedGateways.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
                               <span className="js-muted">No gateways configured.</span>
                             </TableCell>
                           </TableRow>
                         ) : (
-                          gateways.map((g) => (
+                          sortedGateways.map((g) => (
                             <TableRow key={g.name}>
                               <TableCell style={{ fontWeight: 600 }}>{g.name}</TableCell>
                               <TableCell>
@@ -281,31 +317,35 @@ export function GatewaysView() {
               <InlineLoading description="Loading room bindings…" />
             ) : (
               <DataTable
-                rows={bindings.map((b) => ({ id: `${b.gateway}:${b.channel}:${b.session}` }))}
+                rows={sortedBindings.map((b) => ({ id: `${b.gateway}:${b.channel}:${b.session}` }))}
                 headers={BINDING_HEADERS}
                 size="md"
               >
                 {({ headers, getHeaderProps, getTableProps }) => (
                   <TableContainer>
-                    <Table {...getTableProps()}>
+                    <Table {...getTableProps()} isSortable>
                       <TableHead>
                         <TableRow>
                           {headers.map((header) => (
-                            <TableHeader {...getHeaderProps({ header })} key={header.key}>
+                            <TableHeader
+                              {...getHeaderProps({ header })}
+                              {...bindingHeaderSortProps(header.key)}
+                              key={header.key}
+                            >
                               {header.header}
                             </TableHeader>
                           ))}
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {bindings.length === 0 ? (
+                        {sortedBindings.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
                               <span className="js-muted">No external channels bound yet.</span>
                             </TableCell>
                           </TableRow>
                         ) : (
-                          bindings.map((b) => (
+                          sortedBindings.map((b) => (
                             <TableRow key={`${b.gateway}:${b.channel}:${b.session}`}>
                               <TableCell>
                                 <Tag type="purple" size="sm">

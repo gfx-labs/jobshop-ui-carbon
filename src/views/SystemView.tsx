@@ -25,8 +25,9 @@ import { InlineText } from "@/components/InlineText";
 import { PoolUtilizationPanel } from "@/components/PoolUtilizationPanel";
 import { deskKeys } from "@/hooks/useDeskLive";
 import { deskClient } from "@/lib/client";
-import type { JobshopLinkKind } from "@/lib/jobshopLinks";
+import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
 import { isPoolActive, poolGroupKey, sortPoolsByActivity, summarizePools } from "@/lib/pools";
+import { useTableSort } from "@/lib/tableSort";
 import { formatDurationMs, formatRelativeTime } from "@/lib/utils";
 import { carbonThemeAtom } from "@/state/atoms";
 
@@ -68,7 +69,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
   const sys = systemQ.data;
   const pools = useMemo(() => sys?.pools?.pools ?? [], [sys?.pools?.pools]);
   const poolSummary = useMemo(() => summarizePools(sys?.pools), [sys?.pools]);
-  const sessions = sys?.sessions ?? [];
+  const sessions = useMemo(() => sys?.sessions ?? [], [sys?.sessions]);
   const resources = sys?.resources?.use ?? [];
   const ingestWorkers = sys?.ingest?.workers ?? [];
 
@@ -87,6 +88,44 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
         .some((v) => v!.toLowerCase().includes(q));
     });
   }, [pools, sys?.pools, poolQuery, activeOnly]);
+
+  const poolSortAccessors = useMemo(
+    () => ({
+      name: (p: (typeof filteredPools)[number]) => p.name,
+      group: (p: (typeof filteredPools)[number]) => poolGroupKey(p),
+      working: (p: (typeof filteredPools)[number]) => p.working,
+      parked: (p: (typeof filteredPools)[number]) => p.parked ?? 0,
+      idle: (p: (typeof filteredPools)[number]) => p.idle,
+      open: (p: (typeof filteredPools)[number]) => p.open,
+      bounds: (p: (typeof filteredPools)[number]) => p.max || p.desired,
+      state: (p: (typeof filteredPools)[number]) => {
+        if (sys?.pools?.quarantined?.[p.name]) return "quarantined";
+        if (sys?.pools?.paused?.[p.name]) return "paused";
+        if (p.drained) return "drained";
+        return isPoolActive(p) ? "active" : "idle";
+      },
+    }),
+    [sys?.pools?.paused, sys?.pools?.quarantined],
+  );
+  const { sorted: sortedPools, headerSortProps: poolHeaderSortProps } = useTableSort(
+    filteredPools,
+    poolSortAccessors,
+  );
+
+  const sessionSortAccessors = useMemo(
+    () => ({
+      id: (s: (typeof sessions)[number]) => s.id,
+      title: (s: (typeof sessions)[number]) =>
+        plainInlineText(s.display_name || s.ticket?.title || ""),
+      pool: (s: (typeof sessions)[number]) => s.ticket?.pool || "",
+      state: (s: (typeof sessions)[number]) => (s.busy ? "busy" : s.alive ? "alive" : "idle"),
+    }),
+    [],
+  );
+  const { sorted: sortedSessions, headerSortProps: sessionHeaderSortProps } = useTableSort(
+    sessions,
+    sessionSortAccessors,
+  );
 
   const stepChartData = useMemo(() => {
     const steps = sys?.status?.steps ?? {};
@@ -233,24 +272,28 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                 </div>
               </div>
               <DataTable
-                rows={filteredPools.map((p) => ({ id: p.name }))}
+                rows={sortedPools.map((p) => ({ id: p.name }))}
                 headers={POOL_HEADERS}
                 size="sm"
               >
                 {({ headers, getHeaderProps, getTableProps }) => (
                   <TableContainer>
-                    <Table {...getTableProps()}>
+                    <Table {...getTableProps()} isSortable>
                       <TableHead>
                         <TableRow>
                           {headers.map((header) => (
-                            <TableHeader {...getHeaderProps({ header })} key={header.key}>
+                            <TableHeader
+                              {...getHeaderProps({ header })}
+                              {...poolHeaderSortProps(header.key)}
+                              key={header.key}
+                            >
                               {header.header}
                             </TableHeader>
                           ))}
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {filteredPools.length === 0 ? (
+                        {sortedPools.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
                               <span className="js-muted">
@@ -261,7 +304,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                             </TableCell>
                           </TableRow>
                         ) : (
-                          filteredPools.map((p) => {
+                          sortedPools.map((p) => {
                             const paused = !!sys?.pools?.paused?.[p.name];
                             const quarantined = !!sys?.pools?.quarantined?.[p.name];
                             const utilPct =
@@ -334,31 +377,35 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                 Active Sessions ({sessions.length})
               </h2>
               <DataTable
-                rows={sessions.map((s) => ({ id: s.id }))}
+                rows={sortedSessions.map((s) => ({ id: s.id }))}
                 headers={SESSION_HEADERS}
                 size="sm"
               >
                 {({ headers, getHeaderProps, getTableProps }) => (
                   <TableContainer>
-                    <Table {...getTableProps()}>
+                    <Table {...getTableProps()} isSortable>
                       <TableHead>
                         <TableRow>
                           {headers.map((header) => (
-                            <TableHeader {...getHeaderProps({ header })} key={header.key}>
+                            <TableHeader
+                              {...getHeaderProps({ header })}
+                              {...sessionHeaderSortProps(header.key)}
+                              key={header.key}
+                            >
                               {header.header}
                             </TableHeader>
                           ))}
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {sessions.length === 0 ? (
+                        {sortedSessions.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
                               <span className="js-muted">No active sessions.</span>
                             </TableCell>
                           </TableRow>
                         ) : (
-                          sessions.map((s) => (
+                          sortedSessions.map((s) => (
                             <TableRow key={s.id}>
                               <TableCell className="js-mono">{s.id}</TableCell>
                               <TableCell>

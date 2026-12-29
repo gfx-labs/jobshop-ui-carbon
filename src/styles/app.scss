@@ -55,6 +55,16 @@ body,
   padding: 0.5rem 0 1rem;
 }
 
+.js-sidenav-divider {
+  height: 1px;
+  background: var(--cds-border-subtle-01);
+  margin: 0.625rem 0;
+}
+
+.js-sidenav-search {
+  padding: 0.25rem 0.75rem 0.5rem;
+}
+
 .js-sidenav-section {
   padding: 0.5rem 0.75rem 0.25rem;
   display: flex;

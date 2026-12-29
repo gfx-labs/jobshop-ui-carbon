@@ -41,18 +41,11 @@ import { useAtom } from "jotai";
 import { useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { useDeskLive } from "@/hooks/useDeskLive";
-import { cleanAttentionTitle } from "@/lib/attention";
+import { attentionChatItemId, cleanAttentionTitle } from "@/lib/attention";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
 import { plainInlineText } from "@/lib/jobshopLinks";
 import { cx } from "@/lib/utils";
 import { carbonThemeAtom, createRoomOpenAtom, sideNavExpandedAtom } from "@/state/atoms";
-
-function isAttentionChat(chat: ChatSession): boolean {
-  const key = chat.key || "";
-  return (
-    key.startsWith("attention:") || key.startsWith("escalation:") || key.startsWith("escalate:")
-  );
-}
 
 function chatLabel(chat: ChatSession): string {
   const raw =
@@ -121,6 +114,10 @@ export function AppShell({
       threadsByParent.set(c.parent_session, list);
     }
 
+    const activeAttentionIds = new Set(attention.map((it) => it.id).filter(Boolean));
+    const activeAttentionKeys = new Set(attention.map((it) => `attention:${it.kind}:${it.id}`));
+    const activeChatByAttentionId = new Set<string>();
+
     const rooms: ChatSession[] = [];
     const working: ChatSession[] = [];
     const regular: ChatSession[] = [];
@@ -141,13 +138,25 @@ export function AppShell({
         continue;
       }
       if (!matches(c)) continue;
-      if (c.state === "working") working.push(c);
-      else if (isAttentionChat(c)) escalated.push(c);
-      else regular.push(c);
+      const attId = attentionChatItemId(c.key);
+      const isActiveEscalation =
+        !!attId && (activeAttentionIds.has(attId) || (!!c.key && activeAttentionKeys.has(c.key)));
+      if (c.state === "working") {
+        working.push(c);
+      } else if (isActiveEscalation) {
+        escalated.push(c);
+        activeChatByAttentionId.add(attId);
+      } else {
+        regular.push(c);
+      }
     }
 
-    return { rooms, threadsByParent, working, regular, escalated, archived };
-  }, [chats, filter]);
+    const unlinkedAttention = attention.filter(
+      (it) => !it.id || !activeChatByAttentionId.has(it.id),
+    );
+
+    return { rooms, threadsByParent, working, regular, escalated, unlinkedAttention, archived };
+  }, [chats, attention, filter]);
 
   async function handleCreateRoom() {
     if (!roomName.trim()) return;
@@ -394,12 +403,14 @@ export function AppShell({
             )}
 
             {/* Escalations */}
-            {(attention.length > 0 || grouped.escalated.length > 0) && (
+            {(grouped.unlinkedAttention.length > 0 || grouped.escalated.length > 0) && (
               <>
                 <div className="js-sidenav-section" style={{ marginTop: "0.75rem" }}>
-                  <span>Escalations ({attention.length + grouped.escalated.length})</span>
+                  <span>
+                    Escalations ({grouped.unlinkedAttention.length + grouped.escalated.length})
+                  </span>
                 </div>
-                {attention.slice(0, 5).map((item) => (
+                {grouped.unlinkedAttention.slice(0, 5).map((item) => (
                   <button
                     key={`${item.kind}:${item.id || item.title}`}
                     type="button"

@@ -45,6 +45,27 @@ export function DeskLiveSync({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const abort = new AbortController();
+    let deskTimer: ReturnType<typeof setTimeout> | null = null;
+    let schedulerTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleDeskRefresh = () => {
+      if (deskTimer) return;
+      deskTimer = setTimeout(() => {
+        deskTimer = null;
+        void queryClient.invalidateQueries({ queryKey: deskKeys.chats });
+        void queryClient.invalidateQueries({ queryKey: deskKeys.attention });
+      }, 500);
+    };
+
+    const scheduleSchedulerRefresh = () => {
+      if (schedulerTimer) return;
+      schedulerTimer = setTimeout(() => {
+        schedulerTimer = null;
+        void queryClient.invalidateQueries({ queryKey: deskKeys.overview });
+        void queryClient.invalidateQueries({ queryKey: deskKeys.system });
+      }, 2000);
+    };
+
     const close = deskClient.live(
       (ev) => {
         setError("");
@@ -80,12 +101,10 @@ export function DeskLiveSync({ children }: { children: ReactNode }) {
             queryClient.setQueryData<Embed[]>(deskKeys.embeds, ev.data as Embed[]);
             break;
           case "desk":
-            void queryClient.invalidateQueries({ queryKey: deskKeys.chats });
-            void queryClient.invalidateQueries({ queryKey: deskKeys.attention });
+            scheduleDeskRefresh();
             break;
           case "scheduler":
-            void queryClient.invalidateQueries({ queryKey: deskKeys.overview });
-            void queryClient.invalidateQueries({ queryKey: deskKeys.system });
+            scheduleSchedulerRefresh();
             break;
         }
       },
@@ -102,6 +121,8 @@ export function DeskLiveSync({ children }: { children: ReactNode }) {
       },
     );
     return () => {
+      if (deskTimer) clearTimeout(deskTimer);
+      if (schedulerTimer) clearTimeout(schedulerTimer);
       abort.abort();
       close();
     };

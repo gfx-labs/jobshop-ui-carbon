@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanAttentionBody, cleanAttentionTitle } from "@/lib/attention";
+import { attentionChatItemId, cleanAttentionBody, cleanAttentionTitle } from "@/lib/attention";
 
 describe("cleanAttentionBody", () => {
   it("strips standalone Recommended option lines", () => {
@@ -29,5 +29,19 @@ describe("cleanAttentionTitle", () => {
     expect(cleanAttentionTitle("Question: Should trade#6029 retry?")).toBe(
       "Question: Should trade#6029 retry?",
     );
+  });
+});
+
+describe("attentionChatItemId", () => {
+  it("extracts item IDs from attention and escalation keys", () => {
+    expect(attentionChatItemId("attention:question:gfx-123")).toBe("gfx-123");
+    expect(attentionChatItemId("escalation:gfx-456")).toBe("gfx-456");
+    expect(attentionChatItemId("escalate:gfx-789")).toBe("gfx-789");
+  });
+
+  it("returns null for non-attention chats", () => {
+    expect(attentionChatItemId("desk:abc")).toBeNull();
+    expect(attentionChatItemId("room:ops")).toBeNull();
+    expect(attentionChatItemId(undefined)).toBeNull();
   });
 });

@@ -39,16 +39,24 @@ export function AttentionView({
     );
   }, [attention, filter]);
 
-  async function handleAnswer(item: AttentionItem, optionId: number) {
-    const key = `${item.kind}:${item.id}`;
+  function itemKey(item: AttentionItem): string {
+    return `${item.kind}:${item.id || item.title}`;
+  }
+
+  async function handleAnswer(
+    item: AttentionItem,
+    opt: NonNullable<AttentionItem["options"]>[number],
+  ) {
+    const key = itemKey(item);
     setSubmitting(key);
     setError("");
     try {
       const res = await deskClient.answerAttention({
         kind: item.kind,
         id: item.id,
-        expected_title: item.title,
-        option: optionId,
+        // Controller checks expected_title against the selected option's raw title.
+        expected_title: opt.title,
+        option: opt.id,
         note: notes[key]?.trim() || undefined,
       });
       void refresh();
@@ -116,7 +124,7 @@ export function AttentionView({
             </Tile>
           ) : (
             filtered.map((item) => {
-              const key = `${item.kind}:${item.id || item.title}`;
+              const key = itemKey(item);
               const isBusy = submitting === key;
               return (
                 <Tile key={key}>
@@ -182,7 +190,7 @@ export function AttentionView({
                               kind={opt.recommended ? "primary" : "tertiary"}
                               size="sm"
                               disabled={!writable || isBusy}
-                              onClick={() => void handleAnswer(item, opt.id)}
+                              onClick={() => void handleAnswer(item, opt)}
                               title={plainInlineText(opt.description)}
                             >
                               {plainInlineText(opt.title)}

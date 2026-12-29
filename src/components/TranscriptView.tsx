@@ -394,7 +394,9 @@ export function TranscriptView({
                       </div>
                     );
                   })}
-                  <PromptDebugDisclosure context={row.context} rawPrompt={row.raw_prompt} />
+                  {showControllerTurns && (
+                    <PromptDebugDisclosure context={row.context} rawPrompt={row.raw_prompt} />
+                  )}
                 </div>
               );
             }
@@ -411,7 +413,9 @@ export function TranscriptView({
                       {formatTime(row.time)}
                     </span>
                   </div>
-                  <PromptDebugDisclosure context={row.context} rawPrompt={row.raw_prompt} />
+                  {showControllerTurns && (
+                    <PromptDebugDisclosure context={row.context} rawPrompt={row.raw_prompt} />
+                  )}
                 </div>
               );
             }

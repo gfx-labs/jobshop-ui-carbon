@@ -28,21 +28,28 @@ export function AttentionView({
   const [filter, setFilter] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState<string | null>(null);
+  const [answeredKeys, setAnsweredKeys] = useState<Record<string, boolean>>({});
+  const [lastAnswered, setLastAnswered] = useState<{
+    title: string;
+    option: string;
+    chat?: ChatSession;
+  } | null>(null);
   const [error, setError] = useState("");
-
-  const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return attention;
-    return attention.filter((it) =>
-      [it.title, it.why, it.kind, it.id, it.ref, it.repo, it.project, it.summary]
-        .filter(Boolean)
-        .some((v) => v!.toLowerCase().includes(q)),
-    );
-  }, [attention, filter]);
 
   function itemKey(item: AttentionItem): string {
     return `${item.kind}:${item.id || item.title}`;
   }
+
+  const filtered = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return attention.filter((it) => {
+      if (answeredKeys[itemKey(it)]) return false;
+      if (!q) return true;
+      return [it.title, it.why, it.kind, it.id, it.ref, it.repo, it.project, it.summary]
+        .filter(Boolean)
+        .some((v) => v!.toLowerCase().includes(q));
+    });
+  }, [attention, filter, answeredKeys]);
 
   async function handleAnswer(
     item: AttentionItem,
@@ -60,18 +67,29 @@ export function AttentionView({
         option: opt.id,
         note: notes[key]?.trim() || undefined,
       });
+      setAnsweredKeys((prev) => ({ ...prev, [key]: true }));
+      setNotes((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      setLastAnswered({
+        title: plainInlineText(cleanAttentionTitle(item.title)),
+        option: plainInlineText(opt.title),
+        chat: res.session
+          ? {
+              id: res.session,
+              key: res.key,
+              pool: res.pool,
+              title: item.title,
+              alive: true,
+              state: "working",
+              updated: new Date().toISOString(),
+            }
+          : undefined,
+      });
       void refresh();
-      if (res.session) {
-        onSelectChat({
-          id: res.session,
-          key: res.key,
-          pool: res.pool,
-          title: item.title,
-          alive: true,
-          state: "working",
-          updated: new Date().toISOString(),
-        });
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -110,6 +128,30 @@ export function AttentionView({
               subtitle={error}
               onCloseButtonClick={() => setError("")}
             />
+          )}
+
+          {lastAnswered && (
+            <div className="js-row-between">
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <InlineNotification
+                  kind="success"
+                  lowContrast
+                  title={`Answered: ${lastAnswered.option}`}
+                  subtitle={lastAnswered.title}
+                  onCloseButtonClick={() => setLastAnswered(null)}
+                />
+              </div>
+              {lastAnswered.chat && (
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  renderIcon={Chat}
+                  onClick={() => onSelectChat(lastAnswered.chat!)}
+                >
+                  Open chat
+                </Button>
+              )}
+            </div>
           )}
 
           {filtered.length === 0 ? (

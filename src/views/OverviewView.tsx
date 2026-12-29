@@ -17,6 +17,7 @@ import { ChatComposer, type ComposerSubmit } from "@/components/ChatComposer";
 import { InlineText } from "@/components/InlineText";
 import { PoolUtilizationPanel } from "@/components/PoolUtilizationPanel";
 import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
+import { cleanAttentionTitle } from "@/lib/attention";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
 import type { JobshopLinkKind } from "@/lib/jobshopLinks";
 import { runSummary } from "@/lib/runs";
@@ -217,7 +218,10 @@ export function OverviewView({
                       </span>
                     </div>
                     <div style={{ fontWeight: 600, marginTop: "0.375rem" }}>
-                      <InlineText text={item.title} onJobshopLink={onJobshopLink} />
+                      <InlineText
+                        text={cleanAttentionTitle(item.title)}
+                        onJobshopLink={onJobshopLink}
+                      />
                     </div>
                     {item.why && (
                       <div className="js-muted" style={{ marginTop: "0.25rem" }}>

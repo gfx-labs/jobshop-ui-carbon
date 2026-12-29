@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { InlineText } from "@/components/InlineText";
 import { Markdown } from "@/components/Markdown";
 import { useDeskLive } from "@/hooks/useDeskLive";
+import { cleanAttentionBody, cleanAttentionTitle } from "@/lib/attention";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
 import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
 import { formatRelativeTime } from "@/lib/utils";
@@ -126,6 +127,7 @@ export function AttentionView({
             filtered.map((item) => {
               const key = itemKey(item);
               const isBusy = submitting === key;
+              const body = cleanAttentionBody(item.context || item.summary || "");
               return (
                 <Tile key={key}>
                   <div className="js-stack">
@@ -156,19 +158,19 @@ export function AttentionView({
                     </div>
 
                     <div style={{ fontSize: "1rem", fontWeight: 600 }}>
-                      <InlineText text={item.title} onJobshopLink={onJobshopLink} />
+                      <InlineText
+                        text={cleanAttentionTitle(item.title)}
+                        onJobshopLink={onJobshopLink}
+                      />
                     </div>
                     {item.why && (
                       <div className="js-muted">
                         <InlineText text={item.why} onJobshopLink={onJobshopLink} />
                       </div>
                     )}
-                    {(item.context || item.summary) && (
+                    {body && (
                       <div className="js-attention-body">
-                        <Markdown
-                          content={item.context || item.summary || ""}
-                          onJobshopLink={onJobshopLink}
-                        />
+                        <Markdown content={body} onJobshopLink={onJobshopLink} />
                       </div>
                     )}
 

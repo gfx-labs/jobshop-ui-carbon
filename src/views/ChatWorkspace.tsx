@@ -468,6 +468,7 @@ export function ChatWorkspace({
         error={streamError}
         currentUser={whoami?.user}
         busy={isBusy}
+        showControllerTurns={watchOnly}
         hasOlder={hasOlder}
         loadingOlder={loadingOlder}
         childThreads={childThreads}

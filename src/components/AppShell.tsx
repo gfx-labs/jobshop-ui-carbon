@@ -41,6 +41,7 @@ import { useAtom } from "jotai";
 import { useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { useDeskLive } from "@/hooks/useDeskLive";
+import { cleanAttentionTitle } from "@/lib/attention";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
 import { plainInlineText } from "@/lib/jobshopLinks";
 import { cx } from "@/lib/utils";
@@ -408,8 +409,8 @@ export function AppShell({
                     <WarningAlt size={16} style={{ color: "var(--cds-support-warning)" }} />
                     <span className="js-sidenav-item-label">
                       {item.ref
-                        ? `${item.ref} · ${plainInlineText(item.title)}`
-                        : plainInlineText(item.title)}
+                        ? `${item.ref} · ${plainInlineText(cleanAttentionTitle(item.title))}`
+                        : plainInlineText(cleanAttentionTitle(item.title))}
                     </span>
                   </button>
                 ))}

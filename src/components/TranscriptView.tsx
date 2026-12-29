@@ -36,6 +36,7 @@ interface TranscriptViewProps {
   error?: string;
   currentUser?: string;
   busy?: boolean;
+  showControllerTurns?: boolean;
   hasOlder?: boolean;
   loadingOlder?: boolean;
   childThreads?: ChatSession[];
@@ -189,6 +190,7 @@ export function TranscriptView({
   error,
   currentUser,
   busy = false,
+  showControllerTurns = false,
   hasOlder = false,
   loadingOlder = false,
   childThreads = [],
@@ -398,6 +400,7 @@ export function TranscriptView({
             }
 
             if (role === "controller") {
+              if (!showControllerTurns) return null;
               return (
                 <div key={row.key} className="js-tool-card" style={{ padding: "0.5rem 0.75rem" }}>
                   <div className="js-row-between">

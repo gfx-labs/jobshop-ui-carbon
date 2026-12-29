@@ -139,7 +139,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
     () => ({
       title: "Supervisor tick step latency (ms)",
       resizable: true,
-      height: "280px",
+      height: "220px",
       theme,
       axes: {
         left: { mapsTo: "value", title: "Milliseconds" },
@@ -183,7 +183,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
             hideCloseButton
           />
         ) : (
-          <div className="js-stack" style={{ gap: "1.5rem" }}>
+          <div className="js-stack" style={{ gap: "1rem" }}>
             {/* KPI Strip */}
             <div className="js-kpi-grid" style={{ marginBottom: 0 }}>
               <Tile className="js-kpi-tile">

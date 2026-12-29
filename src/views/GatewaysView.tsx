@@ -203,7 +203,7 @@ export function GatewaysView() {
       </div>
 
       <div className="js-page-scroll">
-        <div className="js-stack" style={{ gap: "1.5rem" }}>
+        <div className="js-stack" style={{ gap: "1rem" }}>
           {error && (
             <InlineNotification
               kind="error"
@@ -225,7 +225,7 @@ export function GatewaysView() {
               <DataTable
                 rows={sortedGateways.map((g) => ({ id: g.name }))}
                 headers={GATEWAY_HEADERS}
-                size="md"
+                size="sm"
               >
                 {({ headers, getHeaderProps, getTableProps }) => (
                   <TableContainer>
@@ -319,7 +319,7 @@ export function GatewaysView() {
               <DataTable
                 rows={sortedBindings.map((b) => ({ id: `${b.gateway}:${b.channel}:${b.session}` }))}
                 headers={BINDING_HEADERS}
-                size="md"
+                size="sm"
               >
                 {({ headers, getHeaderProps, getTableProps }) => (
                   <TableContainer>

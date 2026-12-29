@@ -62,7 +62,7 @@ export function OverviewView({
     () => ({
       title: "Active runs by state",
       resizable: true,
-      height: "280px",
+      height: "220px",
       theme,
       donut: {
         center: {

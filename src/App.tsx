@@ -1,4 +1,4 @@
-import { Theme } from "@carbon/react";
+import { preview_Layout as Layout, Theme } from "@carbon/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Provider as JotaiProvider, useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo } from "react";
@@ -170,84 +170,86 @@ function DeskAppInner() {
 
   return (
     <Theme theme={theme} className="js-theme-root">
-      <AppShell
-        activeChatId={activeChatId}
-        onSelectChat={handleSelectChat}
-        onOpenAttentionItem={handleOpenAttentionItem}
-      >
-        <Switch>
-          <Route path="/">
-            {() => (
-              <OverviewView
-                onSelectChat={handleSelectChat}
-                onOpenAttentionItem={handleOpenAttentionItem}
-                onJobshopLink={handleJobshopLink}
-              />
-            )}
-          </Route>
-          <Route path="/chat/:id">
-            {(params) => (
-              <ChatWorkspace
-                sessionId={decodeURIComponent(params.id)}
-                onSelectChat={handleSelectChat}
-                onJobshopLink={handleJobshopLink}
-                onBackHome={() => setLocation("/")}
-              />
-            )}
-          </Route>
-          <Route path="/room/:ref">
-            {(params) => (
-              <RoomRoute
-                roomRef={params.ref}
-                onSelectChat={handleSelectChat}
-                onJobshopLink={handleJobshopLink}
-                onBackHome={() => setLocation("/")}
-              />
-            )}
-          </Route>
-          <Route path="/session/:id">
-            {(params) => (
-              <ChatWorkspace
-                sessionId={decodeURIComponent(params.id)}
-                watchOnly
-                onSelectChat={handleSelectChat}
-                onJobshopLink={handleJobshopLink}
-                onBackHome={() => setLocation("/")}
-              />
-            )}
-          </Route>
-          <Route path="/attention">
-            {() => (
-              <AttentionView
-                onOpenAttentionItem={handleOpenAttentionItem}
-                onSelectChat={handleSelectChat}
-                onJobshopLink={handleJobshopLink}
-              />
-            )}
-          </Route>
-          <Route path="/work">{() => <WorkView onJobshopLink={handleJobshopLink} />}</Route>
-          <Route path="/system">{() => <SystemView onJobshopLink={handleJobshopLink} />}</Route>
-          <Route path="/gateways" component={GatewaysView} />
-          <Route path="/improvements">
-            {() => <ImprovementsView onJobshopLink={handleJobshopLink} />}
-          </Route>
-          <Route>
-            {() => (
-              <OverviewView
-                onSelectChat={handleSelectChat}
-                onOpenAttentionItem={handleOpenAttentionItem}
-                onJobshopLink={handleJobshopLink}
-              />
-            )}
-          </Route>
-        </Switch>
-      </AppShell>
+      <Layout density="condensed" size="sm" className="js-theme-root">
+        <AppShell
+          activeChatId={activeChatId}
+          onSelectChat={handleSelectChat}
+          onOpenAttentionItem={handleOpenAttentionItem}
+        >
+          <Switch>
+            <Route path="/">
+              {() => (
+                <OverviewView
+                  onSelectChat={handleSelectChat}
+                  onOpenAttentionItem={handleOpenAttentionItem}
+                  onJobshopLink={handleJobshopLink}
+                />
+              )}
+            </Route>
+            <Route path="/chat/:id">
+              {(params) => (
+                <ChatWorkspace
+                  sessionId={decodeURIComponent(params.id)}
+                  onSelectChat={handleSelectChat}
+                  onJobshopLink={handleJobshopLink}
+                  onBackHome={() => setLocation("/")}
+                />
+              )}
+            </Route>
+            <Route path="/room/:ref">
+              {(params) => (
+                <RoomRoute
+                  roomRef={params.ref}
+                  onSelectChat={handleSelectChat}
+                  onJobshopLink={handleJobshopLink}
+                  onBackHome={() => setLocation("/")}
+                />
+              )}
+            </Route>
+            <Route path="/session/:id">
+              {(params) => (
+                <ChatWorkspace
+                  sessionId={decodeURIComponent(params.id)}
+                  watchOnly
+                  onSelectChat={handleSelectChat}
+                  onJobshopLink={handleJobshopLink}
+                  onBackHome={() => setLocation("/")}
+                />
+              )}
+            </Route>
+            <Route path="/attention">
+              {() => (
+                <AttentionView
+                  onOpenAttentionItem={handleOpenAttentionItem}
+                  onSelectChat={handleSelectChat}
+                  onJobshopLink={handleJobshopLink}
+                />
+              )}
+            </Route>
+            <Route path="/work">{() => <WorkView onJobshopLink={handleJobshopLink} />}</Route>
+            <Route path="/system">{() => <SystemView onJobshopLink={handleJobshopLink} />}</Route>
+            <Route path="/gateways" component={GatewaysView} />
+            <Route path="/improvements">
+              {() => <ImprovementsView onJobshopLink={handleJobshopLink} />}
+            </Route>
+            <Route>
+              {() => (
+                <OverviewView
+                  onSelectChat={handleSelectChat}
+                  onOpenAttentionItem={handleOpenAttentionItem}
+                  onJobshopLink={handleJobshopLink}
+                />
+              )}
+            </Route>
+          </Switch>
+        </AppShell>
 
-      <TicketDrawer
-        onSelectChat={handleSelectChat}
-        onWatchSession={handleWatchSession}
-        onJobshopLink={handleJobshopLink}
-      />
+        <TicketDrawer
+          onSelectChat={handleSelectChat}
+          onWatchSession={handleWatchSession}
+          onJobshopLink={handleJobshopLink}
+        />
+      </Layout>
     </Theme>
   );
 }

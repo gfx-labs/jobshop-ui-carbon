@@ -59,7 +59,7 @@ export function PoolUtilizationPanel({
   }, [mode, activeGroups, activeTop]);
 
   const rowCount = mode === "instance" ? activeGroups.length : activeTop.length;
-  const chartHeight = `${Math.max(220, Math.min(440, rowCount * 30 + 76))}px`;
+  const chartHeight = `${Math.max(180, Math.min(360, rowCount * 24 + 64))}px`;
 
   const chartOptions: BarChartOptions = useMemo(
     () => ({
@@ -102,7 +102,7 @@ export function PoolUtilizationPanel({
   );
 
   return (
-    <div className="js-stack" style={{ gap: "0.75rem" }}>
+    <div className="js-stack" style={{ gap: "0.5rem" }}>
       <div className="js-row-between">
         <div>
           <h3 className="js-section-heading">{title}</h3>

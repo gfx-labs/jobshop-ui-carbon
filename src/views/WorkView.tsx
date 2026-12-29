@@ -189,7 +189,7 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
               <DataTable
                 rows={sortedRuns.map((r) => ({ id: r.run.id }))}
                 headers={RUN_HEADERS}
-                size="md"
+                size="sm"
               >
                 {({ headers, getHeaderProps, getTableProps }) => (
                   <TableContainer>
@@ -325,7 +325,7 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
                 <DataTable
                   rows={sortedTickets.map((t) => ({ id: t.id }))}
                   headers={TICKET_HEADERS}
-                  size="md"
+                  size="sm"
                 >
                   {({ headers, getHeaderProps, getTableProps }) => (
                     <TableContainer>

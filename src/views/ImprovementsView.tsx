@@ -136,7 +136,7 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
                 <DataTable
                   rows={sortedLearnings.map((l) => ({ id: String(l.id) }))}
                   headers={LEARNING_HEADERS}
-                  size="md"
+                  size="sm"
                 >
                   {({ headers, getHeaderProps, getTableProps }) => (
                     <TableContainer>
@@ -223,7 +223,7 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
                 <DataTable
                   rows={sortedEdits.map((e) => ({ id: String(e.id) }))}
                   headers={EDIT_HEADERS}
-                  size="md"
+                  size="sm"
                 >
                   {({ headers, getHeaderProps, getTableProps }) => (
                     <TableContainer>

@@ -28,11 +28,12 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { ChatComposer, type ComposerSubmit } from "@/components/ChatComposer";
+import { InlineText } from "@/components/InlineText";
 import { TranscriptView } from "@/components/TranscriptView";
 import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
 import { useSessionFrames } from "@/hooks/useSessionFrames";
 import { deskClient, type ChatSession, type RoomBinding } from "@/lib/client";
-import type { JobshopLinkKind } from "@/lib/jobshopLinks";
+import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
 import { sessionActivity, type PendingMessage, type TranscriptRow } from "@/lib/session";
 
 interface ChatWorkspaceProps {
@@ -325,7 +326,9 @@ export function ChatWorkspace({
             />
           )}
           {chat?.room ? <Forum size={18} /> : chat?.parent_session ? <Branch size={18} /> : null}
-          <h1 className="js-page-title">{title}</h1>
+          <h1 className="js-page-title">
+            <InlineText text={title} onJobshopLink={onJobshopLink} />
+          </h1>
           {chat?.pool && (
             <Tag type="cool-gray" size="sm">
               {chat.pool}
@@ -440,7 +443,7 @@ export function ChatWorkspace({
               renderIcon={Branch}
               onClick={() => onSelectChat(th)}
             >
-              {th.title || th.id.slice(0, 8)}
+              {plainInlineText(th.title) || th.id.slice(0, 8)}
             </Button>
           ))}
         </div>

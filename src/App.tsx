@@ -181,6 +181,7 @@ function DeskAppInner() {
               <OverviewView
                 onSelectChat={handleSelectChat}
                 onOpenAttentionItem={handleOpenAttentionItem}
+                onJobshopLink={handleJobshopLink}
               />
             )}
           </Route>
@@ -220,18 +221,22 @@ function DeskAppInner() {
               <AttentionView
                 onOpenAttentionItem={handleOpenAttentionItem}
                 onSelectChat={handleSelectChat}
+                onJobshopLink={handleJobshopLink}
               />
             )}
           </Route>
-          <Route path="/work" component={WorkView} />
-          <Route path="/system" component={SystemView} />
+          <Route path="/work">{() => <WorkView onJobshopLink={handleJobshopLink} />}</Route>
+          <Route path="/system">{() => <SystemView onJobshopLink={handleJobshopLink} />}</Route>
           <Route path="/gateways" component={GatewaysView} />
-          <Route path="/improvements" component={ImprovementsView} />
+          <Route path="/improvements">
+            {() => <ImprovementsView onJobshopLink={handleJobshopLink} />}
+          </Route>
           <Route>
             {() => (
               <OverviewView
                 onSelectChat={handleSelectChat}
                 onOpenAttentionItem={handleOpenAttentionItem}
+                onJobshopLink={handleJobshopLink}
               />
             )}
           </Route>

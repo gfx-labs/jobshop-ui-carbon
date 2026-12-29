@@ -2,17 +2,25 @@ import { Chat, Launch, Search as SearchIcon, View, WarningAlt } from "@carbon/ic
 import { Button, InlineNotification, Search, Tag, TextInput, Tile } from "@carbon/react";
 import { useSetAtom } from "jotai";
 import { useMemo, useState } from "react";
+import { InlineText } from "@/components/InlineText";
+import { Markdown } from "@/components/Markdown";
 import { useDeskLive } from "@/hooks/useDeskLive";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
+import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
 import { formatRelativeTime } from "@/lib/utils";
 import { inspectedTicketIdAtom } from "@/state/atoms";
 
 interface AttentionViewProps {
   onOpenAttentionItem: (item: AttentionItem) => Promise<void>;
   onSelectChat: (chat: ChatSession) => void;
+  onJobshopLink: (kind: JobshopLinkKind, id: string) => void;
 }
 
-export function AttentionView({ onOpenAttentionItem, onSelectChat }: AttentionViewProps) {
+export function AttentionView({
+  onOpenAttentionItem,
+  onSelectChat,
+  onJobshopLink,
+}: AttentionViewProps) {
   const { attention, writable, refresh } = useDeskLive();
   const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
 
@@ -139,11 +147,20 @@ export function AttentionView({ onOpenAttentionItem, onSelectChat }: AttentionVi
                       </span>
                     </div>
 
-                    <div style={{ fontSize: "1rem", fontWeight: 600 }}>{item.title}</div>
-                    {item.why && <div className="js-muted">{item.why}</div>}
-                    {item.summary && (
-                      <div style={{ fontSize: "0.875rem", whiteSpace: "pre-wrap" }}>
-                        {item.summary}
+                    <div style={{ fontSize: "1rem", fontWeight: 600 }}>
+                      <InlineText text={item.title} onJobshopLink={onJobshopLink} />
+                    </div>
+                    {item.why && (
+                      <div className="js-muted">
+                        <InlineText text={item.why} onJobshopLink={onJobshopLink} />
+                      </div>
+                    )}
+                    {(item.context || item.summary) && (
+                      <div className="js-attention-body">
+                        <Markdown
+                          content={item.context || item.summary || ""}
+                          onJobshopLink={onJobshopLink}
+                        />
                       </div>
                     )}
 
@@ -166,9 +183,9 @@ export function AttentionView({ onOpenAttentionItem, onSelectChat }: AttentionVi
                               size="sm"
                               disabled={!writable || isBusy}
                               onClick={() => void handleAnswer(item, opt.id)}
-                              title={opt.description}
+                              title={plainInlineText(opt.description)}
                             >
-                              {opt.title}
+                              {plainInlineText(opt.title)}
                               {opt.recommended ? " (Recommended)" : ""}
                             </Button>
                           ))}

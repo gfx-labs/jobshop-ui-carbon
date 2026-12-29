@@ -22,8 +22,10 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
 import { useMemo, useState } from "react";
+import { InlineText } from "@/components/InlineText";
 import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
 import { deskClient, type Ticket } from "@/lib/client";
+import type { JobshopLinkKind } from "@/lib/jobshopLinks";
 import { runSummary, stepLabel, ticketExternalRefs } from "@/lib/runs";
 import { formatRelativeTime } from "@/lib/utils";
 import { inspectedTicketIdAtom } from "@/state/atoms";
@@ -54,7 +56,11 @@ const TICKET_HEADERS = [
   { key: "updated", header: "Updated" },
 ];
 
-export function WorkView() {
+interface WorkViewProps {
+  onJobshopLink: (kind: JobshopLinkKind, id: string) => void;
+}
+
+export function WorkView({ onJobshopLink }: WorkViewProps) {
   const { runs, runsTruncated } = useDeskLive();
   const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
 
@@ -174,7 +180,9 @@ export function WorkView() {
                                 <TableCell>
                                   <span className="js-mono">{info.id}</span>
                                 </TableCell>
-                                <TableCell style={{ fontWeight: 500 }}>{info.title}</TableCell>
+                                <TableCell style={{ fontWeight: 500 }}>
+                                  <InlineText text={info.title} onJobshopLink={onJobshopLink} />
+                                </TableCell>
                                 <TableCell>{info.project || "—"}</TableCell>
                                 <TableCell>{info.workflow || "—"}</TableCell>
                                 <TableCell>
@@ -309,7 +317,9 @@ export function WorkView() {
                                       {t.kind}
                                     </Tag>
                                   </TableCell>
-                                  <TableCell style={{ fontWeight: 500 }}>{t.title}</TableCell>
+                                  <TableCell style={{ fontWeight: 500 }}>
+                                    <InlineText text={t.title} onJobshopLink={onJobshopLink} />
+                                  </TableCell>
                                   <TableCell>{t.project || "—"}</TableCell>
                                   <TableCell>
                                     <Tag

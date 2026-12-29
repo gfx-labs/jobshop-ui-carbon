@@ -1,15 +1,11 @@
-import {
-  GroupedBarChart,
-  ScaleTypes,
-  SimpleBarChart,
-  type BarChartOptions,
-} from "@carbon/charts-react";
+import { ScaleTypes, SimpleBarChart, type BarChartOptions } from "@carbon/charts-react";
 import { DataBase, Renew, Terminal } from "@carbon/icons-react";
 import {
   Button,
   DataTable,
   InlineLoading,
   InlineNotification,
+  Search,
   Table,
   TableBody,
   TableCell,
@@ -19,24 +15,29 @@ import {
   TableRow,
   Tag,
   Tile,
+  Toggle,
 } from "@carbon/react";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
+import { InlineText } from "@/components/InlineText";
+import { PoolUtilizationPanel } from "@/components/PoolUtilizationPanel";
 import { deskKeys } from "@/hooks/useDeskLive";
 import { deskClient } from "@/lib/client";
+import type { JobshopLinkKind } from "@/lib/jobshopLinks";
+import { isPoolActive, poolGroupKey, sortPoolsByActivity, summarizePools } from "@/lib/pools";
 import { formatDurationMs, formatRelativeTime } from "@/lib/utils";
 import { carbonThemeAtom } from "@/state/atoms";
 
 const POOL_HEADERS = [
   { key: "name", header: "Pool" },
-  { key: "project", header: "Project" },
+  { key: "group", header: "Instance" },
   { key: "working", header: "Working" },
+  { key: "parked", header: "Parked" },
   { key: "idle", header: "Idle" },
-  { key: "desired", header: "Desired" },
-  { key: "bounds", header: "Min / Max" },
-  { key: "open", header: "Open work" },
+  { key: "open", header: "Queued" },
+  { key: "bounds", header: "Desired / Max" },
   { key: "state", header: "State" },
 ];
 
@@ -48,9 +49,15 @@ const SESSION_HEADERS = [
   { key: "actions", header: "" },
 ];
 
-export function SystemView() {
+interface SystemViewProps {
+  onJobshopLink: (kind: JobshopLinkKind, id: string) => void;
+}
+
+export function SystemView({ onJobshopLink }: SystemViewProps) {
   const [, setLocation] = useLocation();
   const theme = useAtomValue(carbonThemeAtom);
+  const [poolQuery, setPoolQuery] = useState("");
+  const [activeOnly, setActiveOnly] = useState(true);
 
   const systemQ = useQuery({
     queryKey: deskKeys.system,
@@ -59,10 +66,27 @@ export function SystemView() {
   });
 
   const sys = systemQ.data;
-  const pools = sys?.pools?.pools ?? [];
+  const pools = useMemo(() => sys?.pools?.pools ?? [], [sys?.pools?.pools]);
+  const poolSummary = useMemo(() => summarizePools(sys?.pools), [sys?.pools]);
   const sessions = sys?.sessions ?? [];
   const resources = sys?.resources?.use ?? [];
   const ingestWorkers = sys?.ingest?.workers ?? [];
+
+  const filteredPools = useMemo(() => {
+    const q = poolQuery.trim().toLowerCase();
+    const sorted = sortPoolsByActivity(pools, sys?.pools);
+    return sorted.filter((p) => {
+      if (activeOnly && !q) {
+        const flagged = !!sys?.pools?.quarantined?.[p.name] || !!sys?.pools?.paused?.[p.name];
+        if (!isPoolActive(p) && !flagged) return false;
+      }
+      if (!q) return true;
+      const group = poolGroupKey(p);
+      return [p.name, p.project, group, ...(p.labels ?? [])]
+        .filter(Boolean)
+        .some((v) => v!.toLowerCase().includes(q));
+    });
+  }, [pools, sys?.pools, poolQuery, activeOnly]);
 
   const stepChartData = useMemo(() => {
     const steps = sys?.status?.steps ?? {};
@@ -72,41 +96,17 @@ export function SystemView() {
     }));
   }, [sys?.status?.steps]);
 
-  const poolChartData = useMemo(() => {
-    const rows: Array<{ group: string; key: string; value: number }> = [];
-    for (const p of pools) {
-      rows.push({ group: "Working", key: p.name, value: p.working });
-      rows.push({ group: "Idle", key: p.name, value: p.idle });
-      rows.push({ group: "Max", key: p.name, value: p.max });
-    }
-    return rows;
-  }, [pools]);
-
   const stepChartOptions: BarChartOptions = useMemo(
     () => ({
       title: "Supervisor tick step latency (ms)",
       resizable: true,
-      height: "240px",
+      height: "280px",
       theme,
       axes: {
         left: { mapsTo: "value", title: "Milliseconds" },
         bottom: { mapsTo: "group", scaleType: ScaleTypes.LABELS },
       },
       legend: { enabled: false },
-    }),
-    [theme],
-  );
-
-  const poolChartOptions: BarChartOptions = useMemo(
-    () => ({
-      title: "Worker pools (working / idle / max)",
-      resizable: true,
-      height: "240px",
-      theme,
-      axes: {
-        left: { mapsTo: "value", title: "Workers" },
-        bottom: { mapsTo: "key", scaleType: ScaleTypes.LABELS },
-      },
     }),
     [theme],
   );
@@ -161,8 +161,17 @@ export function SystemView() {
               </Tile>
               <Tile className="js-kpi-tile">
                 <div className="js-kpi-label">Active pools</div>
-                <div className="js-kpi-value">{pools.length}</div>
-                <div className="js-kpi-sub">Host max: {sys?.pools?.host_max ?? "unlimited"}</div>
+                <div className="js-kpi-value">
+                  {poolSummary.activePools}
+                  <span className="js-muted" style={{ fontSize: "1rem", fontWeight: 400 }}>
+                    {" "}
+                    / {poolSummary.totalPools}
+                  </span>
+                </div>
+                <div className="js-kpi-sub">
+                  {poolSummary.working} working · {poolSummary.open} queued · host max{" "}
+                  {sys?.pools?.host_max ?? "unlimited"}
+                </div>
               </Tile>
               <Tile className="js-kpi-tile">
                 <div className="js-kpi-label">Live sessions</div>
@@ -186,25 +195,48 @@ export function SystemView() {
                 )}
               </Tile>
               <Tile className="js-chart-tile">
-                {poolChartData.length > 0 ? (
-                  <GroupedBarChart data={poolChartData} options={poolChartOptions} />
-                ) : (
-                  <div>
-                    <h3 className="js-section-heading">Worker pools</h3>
-                    <p className="js-muted" style={{ marginTop: "1rem" }}>
-                      No pools configured.
-                    </p>
-                  </div>
-                )}
+                <PoolUtilizationPanel
+                  poolStatus={sys?.pools}
+                  theme={theme}
+                  title="Worker pools"
+                  topLimit={14}
+                />
               </Tile>
             </div>
 
             {/* Pools Table */}
             <div>
-              <h2 className="js-section-heading" style={{ marginBottom: "0.75rem" }}>
-                Pools ({pools.length})
-              </h2>
-              <DataTable rows={pools.map((p) => ({ id: p.name }))} headers={POOL_HEADERS} size="sm">
+              <div className="js-row-between" style={{ marginBottom: "0.75rem" }}>
+                <h2 className="js-section-heading">
+                  Pools ({filteredPools.length}
+                  {filteredPools.length !== pools.length ? ` of ${pools.length}` : ""})
+                </h2>
+                <div className="js-row">
+                  <Toggle
+                    id="js-pools-active-only"
+                    size="sm"
+                    labelA="All pools"
+                    labelB="Active only"
+                    toggled={activeOnly}
+                    onToggle={(checked) => setActiveOnly(checked)}
+                    hideLabel
+                  />
+                  <div style={{ width: "16rem" }}>
+                    <Search
+                      size="sm"
+                      labelText="Filter pools"
+                      placeholder="Filter pool or instance…"
+                      value={poolQuery}
+                      onChange={(e) => setPoolQuery(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+              <DataTable
+                rows={filteredPools.map((p) => ({ id: p.name }))}
+                headers={POOL_HEADERS}
+                size="sm"
+              >
                 {({ headers, getHeaderProps, getTableProps }) => (
                   <TableContainer>
                     <Table {...getTableProps()}>
@@ -218,27 +250,49 @@ export function SystemView() {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {pools.length === 0 ? (
+                        {filteredPools.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
-                              <span className="js-muted">No pools found.</span>
+                              <span className="js-muted">
+                                {activeOnly && !poolQuery
+                                  ? "No active pools right now — switch to All pools to view idle pools."
+                                  : "No matching pools found."}
+                              </span>
                             </TableCell>
                           </TableRow>
                         ) : (
-                          pools.map((p) => {
+                          filteredPools.map((p) => {
                             const paused = !!sys?.pools?.paused?.[p.name];
                             const quarantined = !!sys?.pools?.quarantined?.[p.name];
+                            const utilPct =
+                              p.max > 0 ? Math.min(100, Math.round((p.working / p.max) * 100)) : 0;
                             return (
                               <TableRow key={p.name}>
                                 <TableCell style={{ fontWeight: 600 }}>{p.name}</TableCell>
-                                <TableCell>{p.project || "—"}</TableCell>
-                                <TableCell>{p.working}</TableCell>
-                                <TableCell>{p.idle}</TableCell>
-                                <TableCell>{p.desired}</TableCell>
-                                <TableCell className="js-mono">
-                                  {p.min} / {p.max}
+                                <TableCell>
+                                  <Tag type="cool-gray" size="sm">
+                                    {poolGroupKey(p)}
+                                  </Tag>
                                 </TableCell>
-                                <TableCell>{p.open}</TableCell>
+                                <TableCell>
+                                  <div className="js-pool-bar-cell">
+                                    <span className="js-mono">{p.working}</span>
+                                    {p.max > 0 && (
+                                      <span className="js-pool-bar" aria-hidden="true">
+                                        <span
+                                          className="js-pool-bar-fill"
+                                          style={{ width: `${utilPct}%` }}
+                                        />
+                                      </span>
+                                    )}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="js-mono">{p.parked ?? 0}</TableCell>
+                                <TableCell className="js-mono">{p.idle}</TableCell>
+                                <TableCell className="js-mono">{p.open}</TableCell>
+                                <TableCell className="js-mono">
+                                  {p.desired} / {p.max}
+                                </TableCell>
                                 <TableCell>
                                   <div className="js-row">
                                     {quarantined && (
@@ -257,8 +311,8 @@ export function SystemView() {
                                       </Tag>
                                     )}
                                     {!quarantined && !paused && !p.drained && (
-                                      <Tag type="green" size="sm">
-                                        active
+                                      <Tag type={isPoolActive(p) ? "green" : "gray"} size="sm">
+                                        {isPoolActive(p) ? "active" : "idle"}
                                       </Tag>
                                     )}
                                   </div>
@@ -307,7 +361,12 @@ export function SystemView() {
                           sessions.map((s) => (
                             <TableRow key={s.id}>
                               <TableCell className="js-mono">{s.id}</TableCell>
-                              <TableCell>{s.display_name || s.ticket?.title || "—"}</TableCell>
+                              <TableCell>
+                                <InlineText
+                                  text={s.display_name || s.ticket?.title || "—"}
+                                  onJobshopLink={onJobshopLink}
+                                />
+                              </TableCell>
                               <TableCell>{s.ticket?.pool || "—"}</TableCell>
                               <TableCell>
                                 <Tag type={s.busy ? "green" : s.alive ? "blue" : "gray"} size="sm">

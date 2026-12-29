@@ -20,8 +20,10 @@ import {
 } from "@carbon/react";
 import { useQuery } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
+import { InlineText } from "@/components/InlineText";
 import { deskKeys } from "@/hooks/useDeskLive";
 import { deskClient } from "@/lib/client";
+import type { JobshopLinkKind } from "@/lib/jobshopLinks";
 import { formatRelativeTime } from "@/lib/utils";
 import { inspectedTicketIdAtom } from "@/state/atoms";
 
@@ -44,7 +46,11 @@ const EDIT_HEADERS = [
   { key: "created", header: "Created" },
 ];
 
-export function ImprovementsView() {
+interface ImprovementsViewProps {
+  onJobshopLink: (kind: JobshopLinkKind, id: string) => void;
+}
+
+export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
   const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
 
   const impQ = useQuery({
@@ -126,10 +132,12 @@ export function ImprovementsView() {
                                   </Tag>
                                 </TableCell>
                                 <TableCell>
-                                  <div style={{ fontWeight: 500 }}>{l.summary}</div>
+                                  <div style={{ fontWeight: 500 }}>
+                                    <InlineText text={l.summary} onJobshopLink={onJobshopLink} />
+                                  </div>
                                   {l.fix && (
                                     <div className="js-muted" style={{ fontSize: "0.75rem" }}>
-                                      Fix: {l.fix}
+                                      Fix: <InlineText text={l.fix} onJobshopLink={onJobshopLink} />
                                     </div>
                                   )}
                                 </TableCell>
@@ -208,7 +216,13 @@ export function ImprovementsView() {
                                   </Tag>
                                 </TableCell>
                                 <TableCell className="js-mono">{e.pr || "—"}</TableCell>
-                                <TableCell className="js-muted">{e.reason || "—"}</TableCell>
+                                <TableCell className="js-muted">
+                                  {e.reason ? (
+                                    <InlineText text={e.reason} onJobshopLink={onJobshopLink} />
+                                  ) : (
+                                    "—"
+                                  )}
+                                </TableCell>
                                 <TableCell className="js-muted">
                                   {formatRelativeTime(e.created_at)}
                                 </TableCell>

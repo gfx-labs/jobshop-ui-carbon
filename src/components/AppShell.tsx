@@ -44,6 +44,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { useDeskLive } from "@/hooks/useDeskLive";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
+import { plainInlineText } from "@/lib/jobshopLinks";
 import { cx } from "@/lib/utils";
 import { carbonThemeAtom, createRoomOpenAtom, sideNavExpandedAtom } from "@/state/atoms";
 
@@ -55,11 +56,11 @@ function isAttentionChat(chat: ChatSession): boolean {
 }
 
 function chatLabel(chat: ChatSession): string {
-  return (
+  const raw =
     chat.title?.trim() ||
     chat.key?.replace(/^(attention|escalation|escalate|room|thread):/, "") ||
-    chat.id.slice(0, 10)
-  );
+    chat.id.slice(0, 10);
+  return plainInlineText(raw) || raw;
 }
 
 interface AppShellProps {
@@ -430,7 +431,9 @@ export function AppShell({
                   >
                     <WarningAlt size={16} style={{ color: "var(--cds-support-warning)" }} />
                     <span className="js-sidenav-item-label">
-                      {item.ref ? `${item.ref} · ${item.title}` : item.title}
+                      {item.ref
+                        ? `${item.ref} · ${plainInlineText(item.title)}`
+                        : plainInlineText(item.title)}
                     </span>
                   </button>
                 ))}

@@ -3,6 +3,7 @@ import { Button, InlineLoading, InlineNotification, Tag, Tile } from "@carbon/re
 import { useQuery } from "@tanstack/react-query";
 import { useAtom, useSetAtom } from "jotai";
 import { useEffect } from "react";
+import { InlineText } from "@/components/InlineText";
 import { Markdown } from "@/components/Markdown";
 import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
 import { deskClient, type ChatSession, type Ticket } from "@/lib/client";
@@ -126,7 +127,11 @@ export function TicketDrawer({ onSelectChat, onWatchSession, onJobshopLink }: Ti
               />
             </div>
           </div>
-          {ticket?.title && <h2 style={{ fontSize: "1.0625rem", margin: 0 }}>{ticket.title}</h2>}
+          {ticket?.title && (
+            <h2 style={{ fontSize: "1.0625rem", margin: 0 }}>
+              <InlineText text={ticket.title} onJobshopLink={onJobshopLink} />
+            </h2>
+          )}
         </div>
 
         <div className="js-drawer-body">

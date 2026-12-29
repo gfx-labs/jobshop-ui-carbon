@@ -1,10 +1,4 @@
-import {
-  DonutChart,
-  GroupedBarChart,
-  ScaleTypes,
-  type BarChartOptions,
-  type DonutChartOptions,
-} from "@carbon/charts-react";
+import { DonutChart, type DonutChartOptions } from "@carbon/charts-react";
 import {
   Add,
   ArrowRight,
@@ -14,14 +8,17 @@ import {
   Time,
   WarningAlt,
 } from "@carbon/icons-react";
-import { Button, ClickableTile, Tag, Tile } from "@carbon/react";
+import { Button, Tag, Tile } from "@carbon/react";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useMemo } from "react";
 import { useLocation } from "wouter";
 import { ChatComposer, type ComposerSubmit } from "@/components/ChatComposer";
+import { InlineText } from "@/components/InlineText";
+import { PoolUtilizationPanel } from "@/components/PoolUtilizationPanel";
 import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
+import type { JobshopLinkKind } from "@/lib/jobshopLinks";
 import { runSummary } from "@/lib/runs";
 import { formatDurationMs, formatRelativeTime } from "@/lib/utils";
 import { carbonThemeAtom, createRoomOpenAtom, inspectedTicketIdAtom } from "@/state/atoms";
@@ -29,9 +26,14 @@ import { carbonThemeAtom, createRoomOpenAtom, inspectedTicketIdAtom } from "@/st
 interface OverviewViewProps {
   onSelectChat: (chat: ChatSession) => void;
   onOpenAttentionItem: (item: AttentionItem) => Promise<void>;
+  onJobshopLink: (kind: JobshopLinkKind, id: string) => void;
 }
 
-export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewViewProps) {
+export function OverviewView({
+  onSelectChat,
+  onOpenAttentionItem,
+  onJobshopLink,
+}: OverviewViewProps) {
   const [, setLocation] = useLocation();
   const theme = useAtomValue(carbonThemeAtom);
   const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
@@ -56,22 +58,11 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
     return Array.from(counts.entries()).map(([group, value]) => ({ group, value }));
   }, [runs]);
 
-  const poolCapacityData = useMemo(() => {
-    const pools = systemQ.data?.pools?.pools ?? [];
-    const rows: Array<{ group: string; key: string; value: number }> = [];
-    for (const p of pools.slice(0, 8)) {
-      rows.push({ group: "Working", key: p.name, value: p.working });
-      rows.push({ group: "Idle", key: p.name, value: p.idle });
-      rows.push({ group: "Desired", key: p.name, value: p.desired });
-    }
-    return rows;
-  }, [systemQ.data]);
-
   const donutOptions: DonutChartOptions = useMemo(
     () => ({
       title: "Active runs by state",
       resizable: true,
-      height: "240px",
+      height: "280px",
       theme,
       donut: {
         center: {
@@ -80,20 +71,6 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
       },
       legend: {
         alignment: "center",
-      },
-    }),
-    [theme],
-  );
-
-  const barOptions: BarChartOptions = useMemo(
-    () => ({
-      title: "Pool capacity & utilization",
-      resizable: true,
-      height: "240px",
-      theme,
-      axes: {
-        left: { mapsTo: "value", title: "Workers" },
-        bottom: { scaleType: ScaleTypes.LABELS, mapsTo: "key" },
       },
     }),
     [theme],
@@ -186,16 +163,12 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
           </Tile>
 
           <Tile className="js-chart-tile">
-            {poolCapacityData.length > 0 ? (
-              <GroupedBarChart data={poolCapacityData} options={barOptions} />
-            ) : (
-              <div>
-                <h3 className="js-section-heading">Pool capacity &amp; utilization</h3>
-                <p className="js-muted" style={{ marginTop: "1rem" }}>
-                  No pool metrics reported yet.
-                </p>
-              </div>
-            )}
+            <PoolUtilizationPanel
+              poolStatus={systemQ.data?.pools}
+              theme={theme}
+              title="Pool utilization"
+              topLimit={10}
+            />
           </Tile>
         </div>
 
@@ -223,8 +196,9 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
             ) : (
               <div className="js-stack">
                 {attention.slice(0, 4).map((item) => (
-                  <ClickableTile
+                  <Tile
                     key={`${item.kind}:${item.id || item.title}`}
+                    className="js-clickable-card"
                     onClick={() => void onOpenAttentionItem(item)}
                   >
                     <div className="js-row-between">
@@ -242,13 +216,15 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
                         {formatRelativeTime(item.since)}
                       </span>
                     </div>
-                    <div style={{ fontWeight: 600, marginTop: "0.375rem" }}>{item.title}</div>
+                    <div style={{ fontWeight: 600, marginTop: "0.375rem" }}>
+                      <InlineText text={item.title} onJobshopLink={onJobshopLink} />
+                    </div>
                     {item.why && (
                       <div className="js-muted" style={{ marginTop: "0.25rem" }}>
-                        {item.why}
+                        <InlineText text={item.why} onJobshopLink={onJobshopLink} />
                       </div>
                     )}
-                  </ClickableTile>
+                  </Tile>
                 ))}
               </div>
             )}
@@ -278,9 +254,15 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
             ) : (
               <div className="js-stack">
                 {openRooms.slice(0, 4).map((room) => (
-                  <ClickableTile key={room.id} onClick={() => onSelectChat(room)}>
+                  <Tile
+                    key={room.id}
+                    className="js-clickable-card"
+                    onClick={() => onSelectChat(room)}
+                  >
                     <div className="js-row-between">
-                      <span style={{ fontWeight: 600 }}>{room.title || room.key}</span>
+                      <span style={{ fontWeight: 600 }}>
+                        <InlineText text={room.title || room.key} onJobshopLink={onJobshopLink} />
+                      </span>
                       <span className="js-muted" style={{ fontSize: "0.75rem" }}>
                         {formatRelativeTime(room.updated)}
                       </span>
@@ -305,7 +287,7 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
                         </Tag>
                       ) : null}
                     </div>
-                  </ClickableTile>
+                  </Tile>
                 ))}
               </div>
             )}
@@ -337,7 +319,11 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
               {runs.slice(0, 6).map((r) => {
                 const info = runSummary(r);
                 return (
-                  <ClickableTile key={info.id} onClick={() => setInspectTicket(info.id)}>
+                  <Tile
+                    key={info.id}
+                    className="js-clickable-card"
+                    onClick={() => setInspectTicket(info.id)}
+                  >
                     <div className="js-row-between">
                       <span className="js-mono" style={{ fontSize: "0.75rem" }}>
                         {info.id}
@@ -346,7 +332,9 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
                         {info.state}
                       </Tag>
                     </div>
-                    <div style={{ fontWeight: 600, marginTop: "0.375rem" }}>{info.title}</div>
+                    <div style={{ fontWeight: 600, marginTop: "0.375rem" }}>
+                      <InlineText text={info.title} onJobshopLink={onJobshopLink} />
+                    </div>
                     <div className="js-row" style={{ marginTop: "0.375rem" }}>
                       {info.project && (
                         <Tag type="cool-gray" size="sm">
@@ -364,7 +352,7 @@ export function OverviewView({ onSelectChat, onOpenAttentionItem }: OverviewView
                         </Tag>
                       ))}
                     </div>
-                  </ClickableTile>
+                  </Tile>
                 );
               })}
             </div>

@@ -26,11 +26,11 @@ import {
   Toggle,
 } from "@carbon/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChatComposer, type ComposerSubmit } from "@/components/ChatComposer";
 import { InlineText } from "@/components/InlineText";
 import { TranscriptView } from "@/components/TranscriptView";
-import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
+import { deskKeys, useDeskChats, useDeskRefresh, useDeskWhoami } from "@/hooks/useDeskLive";
 import { useSessionFrames } from "@/hooks/useSessionFrames";
 import { deskClient, type ChatSession, type RoomBinding } from "@/lib/client";
 import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
@@ -52,7 +52,9 @@ export function ChatWorkspace({
   onBackHome,
 }: ChatWorkspaceProps) {
   const queryClient = useQueryClient();
-  const { whoami, writable, admin, chats, refresh } = useDeskLive();
+  const { whoami, writable, admin } = useDeskWhoami();
+  const { chats } = useDeskChats();
+  const refresh = useDeskRefresh();
 
   const chat = useMemo(() => chats.find((c) => c.id === sessionId) || null, [chats, sessionId]);
   const parentRoom = useMemo(
@@ -135,7 +137,7 @@ export function ChatWorkspace({
 
   const hasOlder = earliestSeq > firstSeq;
 
-  async function handleLoadOlder() {
+  const handleLoadOlder = useCallback(async () => {
     if (!earliestSeq || loadingOlder) return;
     setLoadingOlder(true);
     try {
@@ -146,7 +148,14 @@ export function ChatWorkspace({
     } finally {
       setLoadingOlder(false);
     }
-  }
+  }, [earliestSeq, loadingOlder, prepend, sessionId]);
+
+  const handleForkThread = useCallback((row: TranscriptRow, preview: string) => {
+    if (!row.seq) return;
+    setForkRow({ seq: row.seq, preview });
+    setForkTitle("");
+    setForkText("");
+  }, []);
 
   async function handleSend(payload: ComposerSubmit) {
     const tempId = `pending-${Date.now()}`;
@@ -473,13 +482,8 @@ export function ChatWorkspace({
         loadingOlder={loadingOlder}
         childThreads={childThreads}
         canForkThread={!!chat?.room && writable && !isArchived}
-        onLoadOlder={() => void handleLoadOlder()}
-        onForkThread={(row: TranscriptRow, preview: string) => {
-          if (!row.seq) return;
-          setForkRow({ seq: row.seq, preview });
-          setForkTitle("");
-          setForkText("");
-        }}
+        onLoadOlder={handleLoadOlder}
+        onForkThread={handleForkThread}
         onSelectThread={onSelectChat}
         onJobshopLink={onJobshopLink}
       />

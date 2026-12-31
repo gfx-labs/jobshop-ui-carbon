@@ -24,6 +24,23 @@ export default defineConfig({
     // Keep assets external so Desk's CSP (script-src 'self') never blocks them.
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("@carbon/charts") || id.includes("/d3-")) {
+            return "vendor-charts";
+          }
+          if (id.includes("@carbon/react") || id.includes("@carbon/icons-react")) {
+            return "vendor-carbon";
+          }
+          if (id.includes("@connectrpc") || id.includes("@bufbuild")) {
+            return "vendor-rpc";
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     // Desk checks Origin against Host for writes, so keep changeOrigin: false.

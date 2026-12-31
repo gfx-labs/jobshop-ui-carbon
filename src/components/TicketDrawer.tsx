@@ -5,7 +5,7 @@ import { useAtom, useSetAtom } from "jotai";
 import { useEffect } from "react";
 import { InlineText } from "@/components/InlineText";
 import { Markdown } from "@/components/Markdown";
-import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
+import { deskKeys, useDeskChats, useDeskRefresh, useDeskWhoami } from "@/hooks/useDeskLive";
 import { deskClient, type ChatSession, type Ticket } from "@/lib/client";
 import type { JobshopLinkKind } from "@/lib/jobshopLinks";
 import { stepLabel, ticketExternalRefs } from "@/lib/runs";
@@ -21,26 +21,46 @@ interface TicketDrawerProps {
 
 export function TicketDrawer({ onSelectChat, onWatchSession, onJobshopLink }: TicketDrawerProps) {
   const [ticketId, setTicketId] = useAtom(inspectedTicketIdAtom);
+  if (!ticketId) return null;
+  return (
+    <TicketDrawerContent
+      ticketId={ticketId}
+      setTicketId={setTicketId}
+      onSelectChat={onSelectChat}
+      onWatchSession={onWatchSession}
+      onJobshopLink={onJobshopLink}
+    />
+  );
+}
+
+function TicketDrawerContent({
+  ticketId,
+  setTicketId,
+  onSelectChat,
+  onWatchSession,
+  onJobshopLink,
+}: TicketDrawerProps & {
+  ticketId: string;
+  setTicketId: (id: string | null) => void;
+}) {
   const setDraftRefs = useSetAtom(draftRefsAtom);
-  const { writable, chatPool, refresh } = useDeskLive();
+  const { writable } = useDeskWhoami();
+  const { chatPool } = useDeskChats();
+  const refresh = useDeskRefresh();
 
   useEffect(() => {
-    if (!ticketId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setTicketId(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ticketId, setTicketId]);
+  }, [setTicketId]);
 
   const traceQ = useQuery({
-    queryKey: deskKeys.trace(ticketId || ""),
-    queryFn: ({ signal }) => deskClient.traceView(ticketId!, signal),
-    enabled: !!ticketId,
+    queryKey: deskKeys.trace(ticketId),
+    queryFn: ({ signal }) => deskClient.traceView(ticketId, signal),
     staleTime: 10_000,
   });
-
-  if (!ticketId) return null;
 
   const data = traceQ.data;
   const ticket: Ticket | undefined = data?.inspected ?? data?.ticket;

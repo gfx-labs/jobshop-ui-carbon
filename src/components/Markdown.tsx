@@ -1,4 +1,4 @@
-import { useMemo, type MouseEvent } from "react";
+import { memo, useMemo, type MouseEvent } from "react";
 import type { JobshopLinkKind } from "@/lib/jobshopLinks";
 import { renderMarkdown } from "@/lib/markdown";
 
@@ -7,7 +7,7 @@ interface MarkdownProps {
   onJobshopLink?: (kind: JobshopLinkKind, id: string) => void;
 }
 
-export function Markdown({ content, onJobshopLink }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ content, onJobshopLink }: MarkdownProps) {
   const html = useMemo(() => renderMarkdown(content), [content]);
 
   function handleClick(e: MouseEvent<HTMLDivElement>) {
@@ -26,4 +26,4 @@ export function Markdown({ content, onJobshopLink }: MarkdownProps) {
   return (
     <div className="js-markdown" onClick={handleClick} dangerouslySetInnerHTML={{ __html: html }} />
   );
-}
+});

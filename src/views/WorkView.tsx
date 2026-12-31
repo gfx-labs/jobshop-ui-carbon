@@ -4,6 +4,7 @@ import {
   DataTable,
   InlineLoading,
   InlineNotification,
+  Pagination,
   Search,
   Tab,
   TabList,
@@ -23,13 +24,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
 import { useMemo, useState } from "react";
 import { InlineText } from "@/components/InlineText";
-import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
+import { deskKeys, useDeskRuns } from "@/hooks/useDeskLive";
 import { deskClient, type Ticket } from "@/lib/client";
 import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
 import { runSummary, stepLabel, ticketExternalRefs } from "@/lib/runs";
-import { timestampSortValue, useTableSort } from "@/lib/tableSort";
+import { timestampSortValue, useTablePagination, useTableSort } from "@/lib/tableSort";
 import { formatRelativeTime } from "@/lib/utils";
 import { inspectedTicketIdAtom } from "@/state/atoms";
+
+const PAGE_SIZES = [25, 50, 100];
 
 interface TicketListResult {
   tickets?: Ticket[];
@@ -62,11 +65,12 @@ interface WorkViewProps {
 }
 
 export function WorkView({ onJobshopLink }: WorkViewProps) {
-  const { runs, runsTruncated } = useDeskLive();
+  const { runs, runsTruncated } = useDeskRuns();
   const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
 
   const [query, setQuery] = useState("");
   const [ticketStatus, setTicketStatus] = useState<"open" | "in_progress" | "closed">("open");
+  const [activeTab, setActiveTab] = useState(0);
 
   const ticketsQ = useQuery({
     queryKey: deskKeys.tickets(ticketStatus),
@@ -76,20 +80,22 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
         { status: ticketStatus, limit: 150 },
         signal,
       ),
+    enabled: activeTab === 1,
     staleTime: 15_000,
     retry: 1,
   });
 
+  const summarizedRuns = useMemo(() => runs.map((raw) => ({ raw, info: runSummary(raw) })), [runs]);
+
   const filteredRuns = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return runs.filter((r) => {
-      if (!q) return true;
-      const s = runSummary(r);
-      return [s.id, s.title, s.project, s.workflow, s.state, ...s.externalRefs.map((e) => e.label)]
+    if (!q) return summarizedRuns;
+    return summarizedRuns.filter(({ info: s }) =>
+      [s.id, s.title, s.project, s.workflow, s.state, ...s.externalRefs.map((e) => e.label)]
         .filter(Boolean)
-        .some((v) => v.toLowerCase().includes(q));
-    });
-  }, [runs, query]);
+        .some((v) => v.toLowerCase().includes(q)),
+    );
+  }, [summarizedRuns, query]);
 
   const filteredTickets = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -105,16 +111,14 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
 
   const runSortAccessors = useMemo(
     () => ({
-      id: (r: (typeof filteredRuns)[number]) => runSummary(r).id,
-      title: (r: (typeof filteredRuns)[number]) => plainInlineText(runSummary(r).title),
-      project: (r: (typeof filteredRuns)[number]) => runSummary(r).project || "",
-      workflow: (r: (typeof filteredRuns)[number]) => runSummary(r).workflow || "",
-      state: (r: (typeof filteredRuns)[number]) => runSummary(r).state || "",
-      steps: (r: (typeof filteredRuns)[number]) => r.steps?.length ?? 0,
-      refs: (r: (typeof filteredRuns)[number]) =>
-        runSummary(r)
-          .externalRefs.map((e) => `${e.provider}: ${e.label}`)
-          .join(", "),
+      id: (entry: (typeof filteredRuns)[number]) => entry.info.id,
+      title: (entry: (typeof filteredRuns)[number]) => plainInlineText(entry.info.title),
+      project: (entry: (typeof filteredRuns)[number]) => entry.info.project || "",
+      workflow: (entry: (typeof filteredRuns)[number]) => entry.info.workflow || "",
+      state: (entry: (typeof filteredRuns)[number]) => entry.info.state || "",
+      steps: (entry: (typeof filteredRuns)[number]) => entry.raw.steps?.length ?? 0,
+      refs: (entry: (typeof filteredRuns)[number]) =>
+        entry.info.externalRefs.map((e) => `${e.provider}: ${e.label}`).join(", "),
     }),
     [],
   );
@@ -122,6 +126,7 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
     filteredRuns,
     runSortAccessors,
   );
+  const runPage = useTablePagination(sortedRuns, 50);
 
   const ticketSortAccessors = useMemo(
     () => ({
@@ -143,6 +148,7 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
     filteredTickets,
     ticketSortAccessors,
   );
+  const ticketPage = useTablePagination(sortedTickets, 50);
 
   return (
     <>
@@ -178,16 +184,19 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
           </div>
         )}
 
-        <Tabs>
+        <Tabs
+          selectedIndex={activeTab}
+          onChange={({ selectedIndex }) => setActiveTab(selectedIndex)}
+        >
           <TabList aria-label="Work sections">
             <Tab>Active Runs ({filteredRuns.length})</Tab>
-            <Tab>Tickets ({filteredTickets.length})</Tab>
+            <Tab>Tickets{ticketsQ.data ? ` (${filteredTickets.length})` : ""}</Tab>
           </TabList>
           <TabPanels>
             {/* Active Runs Tab */}
             <TabPanel>
               <DataTable
-                rows={sortedRuns.map((r) => ({ id: r.run.id }))}
+                rows={runPage.pageItems.map(({ info }) => ({ id: info.id }))}
                 headers={RUN_HEADERS}
                 size="sm"
               >
@@ -208,85 +217,92 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {sortedRuns.length === 0 ? (
+                        {runPage.pageItems.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
                               <span className="js-muted">No matching active runs.</span>
                             </TableCell>
                           </TableRow>
                         ) : (
-                          sortedRuns.map((r) => {
-                            const info = runSummary(r);
-                            return (
-                              <TableRow
-                                key={info.id}
-                                style={{ cursor: "pointer" }}
-                                onClick={() => setInspectTicket(info.id)}
-                              >
-                                <TableCell>
-                                  <span className="js-mono">{info.id}</span>
-                                </TableCell>
-                                <TableCell style={{ fontWeight: 500 }}>
-                                  <InlineText text={info.title} onJobshopLink={onJobshopLink} />
-                                </TableCell>
-                                <TableCell>{info.project || "—"}</TableCell>
-                                <TableCell>{info.workflow || "—"}</TableCell>
-                                <TableCell>
-                                  <Tag type="blue" size="sm">
-                                    {info.state}
-                                  </Tag>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="js-row">
-                                    {(r.steps || []).slice(0, 4).map((st) => (
-                                      <Tag
-                                        key={st.id}
-                                        size="sm"
-                                        type={
-                                          st.status === "closed"
-                                            ? "green"
-                                            : st.status === "in_progress"
-                                              ? "cyan"
-                                              : "gray"
-                                        }
-                                      >
-                                        {stepLabel(st)}
-                                      </Tag>
-                                    ))}
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="js-row">
-                                    {info.externalRefs.map((ref) => (
-                                      <Tag
-                                        key={`${ref.provider}:${ref.label}`}
-                                        type="purple"
-                                        size="sm"
-                                      >
-                                        {ref.provider}: {ref.label}
-                                      </Tag>
-                                    ))}
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <Button
-                                    kind="ghost"
-                                    size="sm"
-                                    hasIconOnly
-                                    renderIcon={View}
-                                    iconDescription="Inspect run"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setInspectTicket(info.id);
-                                    }}
-                                  />
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })
+                          runPage.pageItems.map(({ raw: r, info }) => (
+                            <TableRow
+                              key={info.id}
+                              style={{ cursor: "pointer" }}
+                              onClick={() => setInspectTicket(info.id)}
+                            >
+                              <TableCell>
+                                <span className="js-mono">{info.id}</span>
+                              </TableCell>
+                              <TableCell style={{ fontWeight: 500 }}>
+                                <InlineText text={info.title} onJobshopLink={onJobshopLink} />
+                              </TableCell>
+                              <TableCell>{info.project || "—"}</TableCell>
+                              <TableCell>{info.workflow || "—"}</TableCell>
+                              <TableCell>
+                                <Tag type="blue" size="sm">
+                                  {info.state}
+                                </Tag>
+                              </TableCell>
+                              <TableCell>
+                                <div className="js-row">
+                                  {(r.steps || []).slice(0, 4).map((st) => (
+                                    <Tag
+                                      key={st.id}
+                                      size="sm"
+                                      type={
+                                        st.status === "closed"
+                                          ? "green"
+                                          : st.status === "in_progress"
+                                            ? "cyan"
+                                            : "gray"
+                                      }
+                                    >
+                                      {stepLabel(st)}
+                                    </Tag>
+                                  ))}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="js-row">
+                                  {info.externalRefs.map((ref) => (
+                                    <Tag
+                                      key={`${ref.provider}:${ref.label}`}
+                                      type="purple"
+                                      size="sm"
+                                    >
+                                      {ref.provider}: {ref.label}
+                                    </Tag>
+                                  ))}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <Button
+                                  kind="ghost"
+                                  size="sm"
+                                  hasIconOnly
+                                  renderIcon={View}
+                                  iconDescription="Inspect run"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setInspectTicket(info.id);
+                                  }}
+                                />
+                              </TableCell>
+                            </TableRow>
+                          ))
                         )}
                       </TableBody>
                     </Table>
+                    {runPage.totalItems > PAGE_SIZES[0] && (
+                      <Pagination
+                        size="sm"
+                        page={runPage.page}
+                        pageSize={runPage.pageSize}
+                        pageSizes={PAGE_SIZES}
+                        totalItems={runPage.totalItems}
+                        onChange={runPage.onPaginationChange}
+                      />
+                    )}
                   </TableContainer>
                 )}
               </DataTable>
@@ -323,7 +339,7 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
                 />
               ) : (
                 <DataTable
-                  rows={sortedTickets.map((t) => ({ id: t.id }))}
+                  rows={ticketPage.pageItems.map((t) => ({ id: t.id }))}
                   headers={TICKET_HEADERS}
                   size="sm"
                 >
@@ -344,14 +360,14 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {sortedTickets.length === 0 ? (
+                          {ticketPage.pageItems.length === 0 ? (
                             <TableRow>
                               <TableCell colSpan={headers.length}>
                                 <span className="js-muted">No matching tickets.</span>
                               </TableCell>
                             </TableRow>
                           ) : (
-                            sortedTickets.map((t) => {
+                            ticketPage.pageItems.map((t) => {
                               const refs = ticketExternalRefs(t.meta);
                               return (
                                 <TableRow
@@ -408,6 +424,16 @@ export function WorkView({ onJobshopLink }: WorkViewProps) {
                           )}
                         </TableBody>
                       </Table>
+                      {ticketPage.totalItems > PAGE_SIZES[0] && (
+                        <Pagination
+                          size="sm"
+                          page={ticketPage.page}
+                          pageSize={ticketPage.pageSize}
+                          pageSizes={PAGE_SIZES}
+                          totalItems={ticketPage.totalItems}
+                          onChange={ticketPage.onPaginationChange}
+                        />
+                      )}
                     </TableContainer>
                   )}
                 </DataTable>

@@ -28,7 +28,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
-import { useDeskLive } from "@/hooks/useDeskLive";
+import { useDeskRuns } from "@/hooks/useDeskLive";
 import {
   createAttachment,
   encodeAttachments,
@@ -63,6 +63,79 @@ interface ChatComposerProps {
   onStop?: () => Promise<void> | void;
 }
 
+function RefPickerModal({
+  draftRefs,
+  onToggleRef,
+  onClose,
+}: {
+  draftRefs: string[];
+  onToggleRef: (id: string) => void;
+  onClose: () => void;
+}) {
+  const { runs } = useDeskRuns();
+  const [refSearch, setRefSearch] = useState("");
+
+  const filteredRuns = useMemo(() => {
+    const q = refSearch.trim().toLowerCase();
+    return runs
+      .map((r) => runSummary(r))
+      .filter((r) => {
+        if (!q) return true;
+        return [r.id, r.title, r.project, r.workflow, ...r.externalRefs.map((e) => e.label)]
+          .filter(Boolean)
+          .some((v) => v.toLowerCase().includes(q));
+      });
+  }, [runs, refSearch]);
+
+  return (
+    <ComposedModal open onClose={onClose} size="sm">
+      <ModalHeader label="Context references" title="Attach runs or tickets to message" />
+      <ModalBody>
+        <div className="js-stack">
+          <Search
+            size="sm"
+            labelText="Filter active runs"
+            placeholder="Search by run ID, title, project, PR…"
+            value={refSearch}
+            onChange={(e) => setRefSearch(e.target.value)}
+          />
+          {filteredRuns.length === 0 ? (
+            <div className="js-muted">No matching active runs.</div>
+          ) : (
+            <div
+              className="js-stack"
+              style={{ gap: "0.375rem", maxHeight: "18rem", overflowY: "auto" }}
+            >
+              {filteredRuns.slice(0, 25).map((run) => {
+                const selected = draftRefs.includes(run.id);
+                return (
+                  <button
+                    key={run.id}
+                    type="button"
+                    className={cx("js-sidenav-item", selected && "js-sidenav-item--active")}
+                    onClick={() => onToggleRef(run.id)}
+                  >
+                    <span className="js-mono" style={{ fontSize: "0.75rem" }}>
+                      {run.id}
+                    </span>
+                    <span className="js-sidenav-item-label">{run.title}</span>
+                    {selected && <Close size={14} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </ModalBody>
+      <ModalFooter>
+        <Button kind="primary" onClick={onClose}>
+          Done
+        </Button>
+      </ModalFooter>
+    </ComposedModal>
+  );
+}
+
 export function ChatComposer({
   placeholder = "Message Jobshop…",
   busy = false,
@@ -73,7 +146,6 @@ export function ChatComposer({
   onSubmit,
   onStop,
 }: ChatComposerProps) {
-  const { runs } = useDeskLive();
   const [draftRefs, setDraftRefs] = useAtom(draftRefsAtom);
 
   const [text, setText] = useState("");
@@ -84,7 +156,6 @@ export function ChatComposer({
   const [askAgent, setAskAgent] = useState(false);
   const [noteOnly, setNoteOnly] = useState(false);
   const [refPickerOpen, setRefPickerOpen] = useState(false);
-  const [refSearch, setRefSearch] = useState("");
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -101,18 +172,6 @@ export function ChatComposer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
   }, [text]);
-
-  const filteredRuns = useMemo(() => {
-    const q = refSearch.trim().toLowerCase();
-    return runs
-      .map((r) => runSummary(r))
-      .filter((r) => {
-        if (!q) return true;
-        return [r.id, r.title, r.project, r.workflow, ...r.externalRefs.map((e) => e.label)]
-          .filter(Boolean)
-          .some((v) => v.toLowerCase().includes(q));
-      });
-  }, [runs, refSearch]);
 
   async function addFiles(files: File[]) {
     if (files.length === 0) return;
@@ -377,52 +436,14 @@ export function ChatComposer({
         </div>
       </div>
 
-      {/* Run / Ticket context picker modal */}
-      <ComposedModal open={refPickerOpen} onClose={() => setRefPickerOpen(false)} size="sm">
-        <ModalHeader label="Context references" title="Attach runs or tickets to message" />
-        <ModalBody>
-          <div className="js-stack">
-            <Search
-              size="sm"
-              labelText="Filter active runs"
-              placeholder="Search by run ID, title, project, PR…"
-              value={refSearch}
-              onChange={(e) => setRefSearch(e.target.value)}
-            />
-            {filteredRuns.length === 0 ? (
-              <div className="js-muted">No matching active runs.</div>
-            ) : (
-              <div
-                className="js-stack"
-                style={{ gap: "0.375rem", maxHeight: "18rem", overflowY: "auto" }}
-              >
-                {filteredRuns.slice(0, 25).map((run) => {
-                  const selected = draftRefs.includes(run.id);
-                  return (
-                    <button
-                      key={run.id}
-                      type="button"
-                      className={cx("js-sidenav-item", selected && "js-sidenav-item--active")}
-                      onClick={() => toggleRef(run.id)}
-                    >
-                      <span className="js-mono" style={{ fontSize: "0.75rem" }}>
-                        {run.id}
-                      </span>
-                      <span className="js-sidenav-item-label">{run.title}</span>
-                      {selected && <Close size={14} />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </ModalBody>
-        <ModalFooter>
-          <Button kind="primary" onClick={() => setRefPickerOpen(false)}>
-            Done
-          </Button>
-        </ModalFooter>
-      </ComposedModal>
+      {/* Run / Ticket context picker modal — only mounts & subscribes to runs when open */}
+      {refPickerOpen && (
+        <RefPickerModal
+          draftRefs={draftRefs}
+          onToggleRef={toggleRef}
+          onClose={() => setRefPickerOpen(false)}
+        />
+      )}
     </div>
   );
 }

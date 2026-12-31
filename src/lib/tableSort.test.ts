@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextSortState, sortByAccessor, timestampSortValue } from "./tableSort";
+import { nextSortState, paginateItems, sortByAccessor, timestampSortValue } from "./tableSort";
 
 describe("tableSort", () => {
   it("cycles sort state NONE -> ASC -> DESC -> NONE", () => {
@@ -38,5 +38,29 @@ describe("tableSort", () => {
     expect(b).not.toBeNull();
     expect(b!).toBeGreaterThan(a!);
     expect(timestampSortValue(undefined)).toBeNull();
+  });
+
+  it("paginates slices and clamps out-of-range pages safely", () => {
+    const items = [1, 2, 3, 4, 5, 6, 7];
+    expect(paginateItems(items, 1, 3)).toEqual({
+      pageItems: [1, 2, 3],
+      page: 1,
+      totalPages: 3,
+    });
+    expect(paginateItems(items, 3, 3)).toEqual({
+      pageItems: [7],
+      page: 3,
+      totalPages: 3,
+    });
+    expect(paginateItems(items, 99, 3)).toEqual({
+      pageItems: [7],
+      page: 3,
+      totalPages: 3,
+    });
+    expect(paginateItems([], 2, 25)).toEqual({
+      pageItems: [],
+      page: 1,
+      totalPages: 1,
+    });
   });
 });

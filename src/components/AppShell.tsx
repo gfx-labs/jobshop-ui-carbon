@@ -40,7 +40,14 @@ import {
 import { useAtom } from "jotai";
 import { useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
-import { useDeskLive } from "@/hooks/useDeskLive";
+import {
+  useDeskAttention,
+  useDeskChats,
+  useDeskConnection,
+  useDeskRefresh,
+  useDeskRuns,
+  useDeskWhoami,
+} from "@/hooks/useDeskLive";
 import { attentionChatItemId, cleanAttentionTitle } from "@/lib/attention";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
 import { plainInlineText } from "@/lib/jobshopLinks";
@@ -53,6 +60,16 @@ function chatLabel(chat: ChatSession): string {
     chat.key?.replace(/^(attention|escalation|escalate|room|thread):/, "") ||
     chat.id.slice(0, 10);
   return plainInlineText(raw) || raw;
+}
+
+function RunsCountBadge() {
+  const { runs } = useDeskRuns();
+  if (runs.length === 0) return null;
+  return (
+    <Tag type="blue" size="sm">
+      {runs.length}
+    </Tag>
+  );
 }
 
 interface AppShellProps {
@@ -73,18 +90,11 @@ export function AppShell({
   const [sideNavExpanded, setSideNavExpanded] = useAtom(sideNavExpandedAtom);
   const [createRoomOpen, setCreateRoomOpen] = useAtom(createRoomOpenAtom);
 
-  const {
-    whoami,
-    admin,
-    projectLimited,
-    chatPool,
-    chatPools,
-    chats,
-    attention,
-    runs,
-    connection,
-    refresh,
-  } = useDeskLive();
+  const { whoami, admin, projectLimited } = useDeskWhoami();
+  const { chatPool, chatPools, chats } = useDeskChats();
+  const { attention } = useDeskAttention();
+  const { connection } = useDeskConnection();
+  const refresh = useDeskRefresh();
 
   const [filter, setFilter] = useState("");
   const [archivedOpen, setArchivedOpen] = useState(false);
@@ -300,11 +310,7 @@ export function AppShell({
             >
               <FlowData size={16} />
               <span className="js-sidenav-item-label">Runs &amp; Tickets</span>
-              {runs.length > 0 && (
-                <Tag type="blue" size="sm">
-                  {runs.length}
-                </Tag>
-              )}
+              <RunsCountBadge />
             </button>
             <button
               type="button"

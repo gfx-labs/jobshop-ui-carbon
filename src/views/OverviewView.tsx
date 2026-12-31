@@ -1,4 +1,4 @@
-import { DonutChart, type DonutChartOptions } from "@carbon/charts-react";
+import type { DonutChartOptions } from "@carbon/charts";
 import {
   Add,
   ArrowRight,
@@ -9,14 +9,21 @@ import {
   WarningAlt,
 } from "@carbon/icons-react";
 import { Button, Tag, Tile } from "@carbon/react";
-import { useQuery } from "@tanstack/react-query";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useMemo } from "react";
 import { useLocation } from "wouter";
 import { ChatComposer, type ComposerSubmit } from "@/components/ChatComposer";
 import { InlineText } from "@/components/InlineText";
 import { PoolUtilizationPanel } from "@/components/PoolUtilizationPanel";
-import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
+import { SafeCarbonChart } from "@/components/SafeCarbonChart";
+import {
+  useDeskAttention,
+  useDeskChats,
+  useDeskRefresh,
+  useDeskRuns,
+  useDeskSystem,
+  useDeskWhoami,
+} from "@/hooks/useDeskLive";
 import { cleanAttentionTitle } from "@/lib/attention";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
 import type { JobshopLinkKind } from "@/lib/jobshopLinks";
@@ -40,29 +47,32 @@ export function OverviewView({
   const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
   const setCreateRoomOpen = useSetAtom(createRoomOpenAtom);
 
-  const { admin, writable, chatPool, chats, attention, runs, refresh } = useDeskLive();
-
-  const systemQ = useQuery({
-    queryKey: deskKeys.system,
-    queryFn: ({ signal }) => deskClient.system(signal),
-    staleTime: 20_000,
-  });
+  const { admin, writable } = useDeskWhoami();
+  const { chatPool, chats } = useDeskChats();
+  const { attention } = useDeskAttention();
+  const { runs } = useDeskRuns();
+  const refresh = useDeskRefresh();
+  const systemQ = useDeskSystem();
 
   const openRooms = useMemo(() => chats.filter((c) => c.state !== "archived" && c.room), [chats]);
+  const workingChatCount = useMemo(
+    () => chats.reduce((n, c) => n + (c.state === "working" ? 1 : 0), 0),
+    [chats],
+  );
+  const runSummaries = useMemo(() => runs.map((r) => runSummary(r)), [runs]);
 
   const runStateData = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const r of runs) {
-      const state = runSummary(r).state || "open";
+    for (const info of runSummaries) {
+      const state = info.state || "open";
       counts.set(state, (counts.get(state) || 0) + 1);
     }
     return Array.from(counts.entries()).map(([group, value]) => ({ group, value }));
-  }, [runs]);
+  }, [runSummaries]);
 
   const donutOptions: DonutChartOptions = useMemo(
     () => ({
       title: "Active runs by state",
-      resizable: true,
       height: "220px",
       theme,
       donut: {
@@ -129,9 +139,7 @@ export function OverviewView({
               <Forum size={16} />
             </div>
             <div className="js-kpi-value">{openRooms.length}</div>
-            <div className="js-kpi-sub">
-              {chats.filter((c) => c.state === "working").length} working sessions
-            </div>
+            <div className="js-kpi-sub">{workingChatCount} working sessions</div>
           </Tile>
 
           <Tile className="js-kpi-tile">
@@ -152,7 +160,12 @@ export function OverviewView({
         <div className="js-charts-grid">
           <Tile className="js-chart-tile">
             {runStateData.length > 0 ? (
-              <DonutChart data={runStateData} options={donutOptions} />
+              <SafeCarbonChart
+                kind="donut"
+                title="Active runs by state"
+                data={runStateData}
+                options={donutOptions}
+              />
             ) : (
               <div>
                 <h3 className="js-section-heading">Active runs by state</h3>
@@ -320,45 +333,42 @@ export function OverviewView({
             </Tile>
           ) : (
             <div className="js-card-grid">
-              {runs.slice(0, 6).map((r) => {
-                const info = runSummary(r);
-                return (
-                  <Tile
-                    key={info.id}
-                    className="js-clickable-card"
-                    onClick={() => setInspectTicket(info.id)}
-                  >
-                    <div className="js-row-between">
-                      <span className="js-mono" style={{ fontSize: "0.75rem" }}>
-                        {info.id}
-                      </span>
-                      <Tag type="blue" size="sm">
-                        {info.state}
+              {runSummaries.slice(0, 6).map((info) => (
+                <Tile
+                  key={info.id}
+                  className="js-clickable-card"
+                  onClick={() => setInspectTicket(info.id)}
+                >
+                  <div className="js-row-between">
+                    <span className="js-mono" style={{ fontSize: "0.75rem" }}>
+                      {info.id}
+                    </span>
+                    <Tag type="blue" size="sm">
+                      {info.state}
+                    </Tag>
+                  </div>
+                  <div style={{ fontWeight: 600, marginTop: "0.375rem" }}>
+                    <InlineText text={info.title} onJobshopLink={onJobshopLink} />
+                  </div>
+                  <div className="js-row" style={{ marginTop: "0.375rem" }}>
+                    {info.project && (
+                      <Tag type="cool-gray" size="sm">
+                        {info.project}
                       </Tag>
-                    </div>
-                    <div style={{ fontWeight: 600, marginTop: "0.375rem" }}>
-                      <InlineText text={info.title} onJobshopLink={onJobshopLink} />
-                    </div>
-                    <div className="js-row" style={{ marginTop: "0.375rem" }}>
-                      {info.project && (
-                        <Tag type="cool-gray" size="sm">
-                          {info.project}
-                        </Tag>
-                      )}
-                      {info.workflow && (
-                        <Tag type="gray" size="sm">
-                          {info.workflow}
-                        </Tag>
-                      )}
-                      {info.externalRefs.map((ref) => (
-                        <Tag key={`${ref.provider}:${ref.label}`} type="purple" size="sm">
-                          {ref.provider}: {ref.label}
-                        </Tag>
-                      ))}
-                    </div>
-                  </Tile>
-                );
-              })}
+                    )}
+                    {info.workflow && (
+                      <Tag type="gray" size="sm">
+                        {info.workflow}
+                      </Tag>
+                    )}
+                    {info.externalRefs.map((ref) => (
+                      <Tag key={`${ref.provider}:${ref.label}`} type="purple" size="sm">
+                        {ref.provider}: {ref.label}
+                      </Tag>
+                    ))}
+                  </div>
+                </Tile>
+              ))}
             </div>
           )}
         </div>

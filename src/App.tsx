@@ -1,21 +1,35 @@
-import { preview_Layout as Layout, Theme } from "@carbon/react";
+import { InlineLoading, preview_Layout as Layout, Theme } from "@carbon/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Provider as JotaiProvider, useAtomValue, useSetAtom } from "jotai";
-import { useCallback, useEffect, useMemo } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import { Route, Router, Switch, useLocation } from "wouter";
 import { AppShell } from "@/components/AppShell";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TicketDrawer } from "@/components/TicketDrawer";
-import { DeskLiveSync, useDeskLive } from "@/hooks/useDeskLive";
+import { DeskLiveSync, useDeskChats, useDeskRefresh } from "@/hooks/useDeskLive";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
 import type { JobshopLinkKind } from "@/lib/jobshopLinks";
 import { carbonThemeAtom, inspectedTicketIdAtom } from "@/state/atoms";
-import { AttentionView } from "@/views/AttentionView";
-import { ChatWorkspace } from "@/views/ChatWorkspace";
-import { GatewaysView } from "@/views/GatewaysView";
-import { ImprovementsView } from "@/views/ImprovementsView";
-import { OverviewView } from "@/views/OverviewView";
-import { SystemView } from "@/views/SystemView";
-import { WorkView } from "@/views/WorkView";
+
+const OverviewView = lazy(() =>
+  import("@/views/OverviewView").then((m) => ({ default: m.OverviewView })),
+);
+const AttentionView = lazy(() =>
+  import("@/views/AttentionView").then((m) => ({ default: m.AttentionView })),
+);
+const ChatWorkspace = lazy(() =>
+  import("@/views/ChatWorkspace").then((m) => ({ default: m.ChatWorkspace })),
+);
+const GatewaysView = lazy(() =>
+  import("@/views/GatewaysView").then((m) => ({ default: m.GatewaysView })),
+);
+const ImprovementsView = lazy(() =>
+  import("@/views/ImprovementsView").then((m) => ({ default: m.ImprovementsView })),
+);
+const SystemView = lazy(() =>
+  import("@/views/SystemView").then((m) => ({ default: m.SystemView })),
+);
+const WorkView = lazy(() => import("@/views/WorkView").then((m) => ({ default: m.WorkView })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -39,6 +53,14 @@ function resolveRouterBase(): string {
   }
 }
 
+function ViewFallback() {
+  return (
+    <div className="js-page-scroll">
+      <InlineLoading description="Loading view…" />
+    </div>
+  );
+}
+
 function RoomRoute({
   roomRef,
   onSelectChat,
@@ -50,7 +72,7 @@ function RoomRoute({
   onJobshopLink: (kind: JobshopLinkKind, id: string) => void;
   onBackHome: () => void;
 }) {
-  const { chats } = useDeskLive();
+  const { chats } = useDeskChats();
   const decoded = decodeURIComponent(roomRef);
   const resolved = useMemo(() => {
     const lower = decoded.toLowerCase();
@@ -65,9 +87,11 @@ function RoomRoute({
     );
   }, [chats, decoded]);
 
+  const targetId = resolved?.id ?? decoded;
   return (
     <ChatWorkspace
-      sessionId={resolved?.id ?? decoded}
+      key={targetId}
+      sessionId={targetId}
       onSelectChat={onSelectChat}
       onJobshopLink={onJobshopLink}
       onBackHome={onBackHome}
@@ -79,7 +103,7 @@ function DeskAppInner() {
   const theme = useAtomValue(carbonThemeAtom);
   const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
   const [location, setLocation] = useLocation();
-  const { refresh } = useDeskLive();
+  const refresh = useDeskRefresh();
 
   // Handle legacy Desk query params (?view=, ?chat=, ?room=, ?session=, ?ticket=)
   useEffect(() => {
@@ -134,6 +158,10 @@ function DeskAppInner() {
     [setLocation],
   );
 
+  const handleBackHome = useCallback(() => {
+    setLocation("/");
+  }, [setLocation]);
+
   const handleOpenAttentionItem = useCallback(
     async (item: AttentionItem) => {
       const res = await deskClient.openAttentionChat({
@@ -176,72 +204,86 @@ function DeskAppInner() {
           onSelectChat={handleSelectChat}
           onOpenAttentionItem={handleOpenAttentionItem}
         >
-          <Switch>
-            <Route path="/">
-              {() => (
-                <OverviewView
-                  onSelectChat={handleSelectChat}
-                  onOpenAttentionItem={handleOpenAttentionItem}
-                  onJobshopLink={handleJobshopLink}
-                />
-              )}
-            </Route>
-            <Route path="/chat/:id">
-              {(params) => (
-                <ChatWorkspace
-                  sessionId={decodeURIComponent(params.id)}
-                  onSelectChat={handleSelectChat}
-                  onJobshopLink={handleJobshopLink}
-                  onBackHome={() => setLocation("/")}
-                />
-              )}
-            </Route>
-            <Route path="/room/:ref">
-              {(params) => (
-                <RoomRoute
-                  roomRef={params.ref}
-                  onSelectChat={handleSelectChat}
-                  onJobshopLink={handleJobshopLink}
-                  onBackHome={() => setLocation("/")}
-                />
-              )}
-            </Route>
-            <Route path="/session/:id">
-              {(params) => (
-                <ChatWorkspace
-                  sessionId={decodeURIComponent(params.id)}
-                  watchOnly
-                  onSelectChat={handleSelectChat}
-                  onJobshopLink={handleJobshopLink}
-                  onBackHome={() => setLocation("/")}
-                />
-              )}
-            </Route>
-            <Route path="/attention">
-              {() => (
-                <AttentionView
-                  onOpenAttentionItem={handleOpenAttentionItem}
-                  onSelectChat={handleSelectChat}
-                  onJobshopLink={handleJobshopLink}
-                />
-              )}
-            </Route>
-            <Route path="/work">{() => <WorkView onJobshopLink={handleJobshopLink} />}</Route>
-            <Route path="/system">{() => <SystemView onJobshopLink={handleJobshopLink} />}</Route>
-            <Route path="/gateways" component={GatewaysView} />
-            <Route path="/improvements">
-              {() => <ImprovementsView onJobshopLink={handleJobshopLink} />}
-            </Route>
-            <Route>
-              {() => (
-                <OverviewView
-                  onSelectChat={handleSelectChat}
-                  onOpenAttentionItem={handleOpenAttentionItem}
-                  onJobshopLink={handleJobshopLink}
-                />
-              )}
-            </Route>
-          </Switch>
+          <ErrorBoundary resetKey={location} title="View failed to render">
+            <Suspense fallback={<ViewFallback />}>
+              <Switch>
+                <Route path="/">
+                  {() => (
+                    <OverviewView
+                      onSelectChat={handleSelectChat}
+                      onOpenAttentionItem={handleOpenAttentionItem}
+                      onJobshopLink={handleJobshopLink}
+                    />
+                  )}
+                </Route>
+                <Route path="/chat/:id">
+                  {(params) => {
+                    const id = decodeURIComponent(params.id);
+                    return (
+                      <ChatWorkspace
+                        key={id}
+                        sessionId={id}
+                        onSelectChat={handleSelectChat}
+                        onJobshopLink={handleJobshopLink}
+                        onBackHome={handleBackHome}
+                      />
+                    );
+                  }}
+                </Route>
+                <Route path="/room/:ref">
+                  {(params) => (
+                    <RoomRoute
+                      roomRef={params.ref}
+                      onSelectChat={handleSelectChat}
+                      onJobshopLink={handleJobshopLink}
+                      onBackHome={handleBackHome}
+                    />
+                  )}
+                </Route>
+                <Route path="/session/:id">
+                  {(params) => {
+                    const id = decodeURIComponent(params.id);
+                    return (
+                      <ChatWorkspace
+                        key={`watch:${id}`}
+                        sessionId={id}
+                        watchOnly
+                        onSelectChat={handleSelectChat}
+                        onJobshopLink={handleJobshopLink}
+                        onBackHome={handleBackHome}
+                      />
+                    );
+                  }}
+                </Route>
+                <Route path="/attention">
+                  {() => (
+                    <AttentionView
+                      onOpenAttentionItem={handleOpenAttentionItem}
+                      onSelectChat={handleSelectChat}
+                      onJobshopLink={handleJobshopLink}
+                    />
+                  )}
+                </Route>
+                <Route path="/work">{() => <WorkView onJobshopLink={handleJobshopLink} />}</Route>
+                <Route path="/system">
+                  {() => <SystemView onJobshopLink={handleJobshopLink} />}
+                </Route>
+                <Route path="/gateways" component={GatewaysView} />
+                <Route path="/improvements">
+                  {() => <ImprovementsView onJobshopLink={handleJobshopLink} />}
+                </Route>
+                <Route>
+                  {() => (
+                    <OverviewView
+                      onSelectChat={handleSelectChat}
+                      onOpenAttentionItem={handleOpenAttentionItem}
+                      onJobshopLink={handleJobshopLink}
+                    />
+                  )}
+                </Route>
+              </Switch>
+            </Suspense>
+          </ErrorBoundary>
         </AppShell>
 
         <TicketDrawer
@@ -257,14 +299,16 @@ function DeskAppInner() {
 export function App() {
   const routerBase = useMemo(() => resolveRouterBase(), []);
   return (
-    <QueryClientProvider client={queryClient}>
-      <JotaiProvider>
-        <DeskLiveSync>
-          <Router base={routerBase}>
-            <DeskAppInner />
-          </Router>
-        </DeskLiveSync>
-      </JotaiProvider>
-    </QueryClientProvider>
+    <ErrorBoundary title="Jobshop Desk encountered an error">
+      <QueryClientProvider client={queryClient}>
+        <JotaiProvider>
+          <DeskLiveSync>
+            <Router base={routerBase}>
+              <DeskAppInner />
+            </Router>
+          </DeskLiveSync>
+        </JotaiProvider>
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }

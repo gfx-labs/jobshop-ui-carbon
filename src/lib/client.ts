@@ -11,6 +11,7 @@ import {
   type RoomBinding as ProtoRoomBinding,
   type SessionEvent as ProtoSessionEvent,
 } from "./gen/jobshop/desk/v1/desk_pb.js";
+import { bytesEqual, createTimedAbortSignal, slimOverviewResponse } from "./liveSnapshots";
 
 export class ApiError extends Error {
   status: number;
@@ -505,6 +506,7 @@ export interface LiveSnapshotEvent {
     | "system"
     | "chats"
     | "improvements"
+    | "improvementsRaw"
     | "embeds"
     | "desk"
     | "scheduler"
@@ -549,9 +551,35 @@ export interface DeskClientOptions {
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
+const DEFAULT_RPC_TIMEOUT_MS = 20_000;
+const LIVE_STREAM_STALL_TIMEOUT_MS = 45_000;
+const HEALTHY_STREAM_MS = 10_000;
+
 function decodeJSON<T>(bytes: Uint8Array, fallback: T): T {
   if (!bytes || bytes.length === 0) return fallback;
   return JSON.parse(decoder.decode(bytes)) as T;
+}
+
+export function decodeImprovementsJson(bytes: Uint8Array): ImprovementsResponse {
+  return decodeJSON<ImprovementsResponse>(bytes, { learnings: [], edits: [] });
+}
+
+async function withTimeout<T>(
+  signal: AbortSignal | undefined,
+  fn: (timedSignal: AbortSignal) => Promise<T>,
+  timeoutMs = DEFAULT_RPC_TIMEOUT_MS,
+): Promise<T> {
+  const { signal: timedSignal, cleanup } = createTimedAbortSignal(signal, timeoutMs);
+  try {
+    return await fn(timedSignal);
+  } finally {
+    cleanup();
+  }
+}
+
+function jitteredBackoff(ms: number): number {
+  const factor = 0.85 + Math.random() * 0.3;
+  return Math.round(ms * factor);
 }
 
 function toISOString(ts?: Timestamp): string {
@@ -751,7 +779,7 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     rpc,
     whoami: async (signal?: AbortSignal): Promise<DeskWhoami> => {
       try {
-        const res = await rpc.getWhoami({}, { signal });
+        const res = await withTimeout(signal, (sig) => rpc.getWhoami({}, { signal: sig }));
         return {
           user: res.user || undefined,
           role: res.role || undefined,
@@ -766,7 +794,7 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     embeds: async (signal?: AbortSignal): Promise<Embed[]> => {
       try {
-        const res = await rpc.listEmbeds({}, { signal });
+        const res = await withTimeout(signal, (sig) => rpc.listEmbeds({}, { signal: sig }));
         return res.embeds.map(fromProtoEmbed);
       } catch (err) {
         toApiError(err);
@@ -774,7 +802,7 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     rpcList: async (signal?: AbortSignal): Promise<RpcListResponse> => {
       try {
-        const res = await rpc.listAdminMethods({}, { signal });
+        const res = await withTimeout(signal, (sig) => rpc.listAdminMethods({}, { signal: sig }));
         return { methods: res.methods };
       } catch (err) {
         toApiError(err);
@@ -782,12 +810,14 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     call: async <T>(method: string, params?: unknown, signal?: AbortSignal): Promise<T> => {
       try {
-        const res = await rpc.callAdminMethod(
-          {
-            method,
-            paramsJson: encoder.encode(JSON.stringify(params ?? {})),
-          },
-          { signal },
+        const res = await withTimeout(signal, (sig) =>
+          rpc.callAdminMethod(
+            {
+              method,
+              paramsJson: encoder.encode(JSON.stringify(params ?? {})),
+            },
+            { signal: sig },
+          ),
         );
         return decodeJSON<T>(res.resultJson, {} as T);
       } catch (err) {
@@ -796,7 +826,7 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     chats: async (signal?: AbortSignal): Promise<ChatListResponse> => {
       try {
-        const res = await rpc.listChats({}, { signal });
+        const res = await withTimeout(signal, (sig) => rpc.listChats({}, { signal: sig }));
         return {
           pool: res.defaultPool,
           pools: res.pools.length ? res.pools : undefined,
@@ -808,15 +838,17 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     overview: async (signal?: AbortSignal): Promise<OverviewResponse> => {
       try {
-        const res = await rpc.getOverview({}, { signal });
-        return decodeJSON<OverviewResponse>(res.overviewJson, { runs: [], truncated: false });
+        const res = await withTimeout(signal, (sig) => rpc.getOverview({}, { signal: sig }));
+        return slimOverviewResponse(
+          decodeJSON<OverviewResponse>(res.overviewJson, { runs: [], truncated: false }),
+        );
       } catch (err) {
         toApiError(err);
       }
     },
     system: async (signal?: AbortSignal): Promise<SystemViewResponse> => {
       try {
-        const res = await rpc.getSystem({}, { signal });
+        const res = await withTimeout(signal, (sig) => rpc.getSystem({}, { signal: sig }));
         return decodeJSON<SystemViewResponse>(res.systemJson, {
           status: { tick_seconds: 0, p95_seconds: 0, samples: 0 },
           pools: {},
@@ -830,33 +862,35 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     improvements: async (signal?: AbortSignal): Promise<ImprovementsResponse> => {
       try {
-        const res = await rpc.getImprovements({}, { signal });
-        return decodeJSON<ImprovementsResponse>(res.improvementsJson, {
-          learnings: [],
-          edits: [],
-        });
+        const res = await withTimeout(signal, (sig) => rpc.getImprovements({}, { signal: sig }));
+        return decodeImprovementsJson(res.improvementsJson);
       } catch (err) {
         toApiError(err);
       }
     },
     sendChat: async (body: ChatSendBody, signal?: AbortSignal): Promise<SessionSendResult> => {
       try {
-        const res = await rpc.sendChat(
-          {
-            session: body.session || "",
-            key: body.key || "",
-            text: body.text,
-            interrupt: !!body.interrupt,
-            noReply: !!body.no_reply,
-            reply: !!body.reply,
-            refs: body.refs || [],
-            attachments: (body.attachments || []).map((a) => ({
-              name: a.name,
-              mimeType: a.mime_type,
-              data: toBytes(a.data),
-            })),
-          },
-          { signal },
+        const res = await withTimeout(
+          signal,
+          (sig) =>
+            rpc.sendChat(
+              {
+                session: body.session || "",
+                key: body.key || "",
+                text: body.text,
+                interrupt: !!body.interrupt,
+                noReply: !!body.no_reply,
+                reply: !!body.reply,
+                refs: body.refs || [],
+                attachments: (body.attachments || []).map((a) => ({
+                  name: a.name,
+                  mimeType: a.mime_type,
+                  data: toBytes(a.data),
+                })),
+              },
+              { signal: sig },
+            ),
+          30_000,
         );
         return {
           session: res.session,
@@ -869,7 +903,9 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     cancelChat: async (session: string, signal?: AbortSignal): Promise<SessionCancelResult> => {
       try {
-        const res = await rpc.cancelChat({ session }, { signal });
+        const res = await withTimeout(signal, (sig) =>
+          rpc.cancelChat({ session }, { signal: sig }),
+        );
         return { id: res.id, cancelled: res.cancelled };
       } catch (err) {
         toApiError(err);
@@ -877,28 +913,33 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     manageChat: async (body: ChatManageBody, signal?: AbortSignal): Promise<SessionInfo> => {
       try {
-        const res = await rpc.manageChat(
-          {
-            action: body.action,
-            id: body.id || "",
-            pool: body.pool || "",
-            key: body.key || "",
-            name: body.name || "",
-            text: body.text || "",
-            context: body.context || "",
-            prompt: body.prompt || "",
-            replyMode: body.reply_mode || "",
-            parentSession: body.parent_session || "",
-            rootSeq: body.root_seq ? BigInt(body.root_seq) : 0n,
-            rootMessage: body.root_message || "",
-            refs: body.refs || [],
-            attachments: (body.attachments || []).map((a) => ({
-              name: a.name,
-              mimeType: a.mime_type,
-              data: toBytes(a.data),
-            })),
-          },
-          { signal },
+        const res = await withTimeout(
+          signal,
+          (sig) =>
+            rpc.manageChat(
+              {
+                action: body.action,
+                id: body.id || "",
+                pool: body.pool || "",
+                key: body.key || "",
+                name: body.name || "",
+                text: body.text || "",
+                context: body.context || "",
+                prompt: body.prompt || "",
+                replyMode: body.reply_mode || "",
+                parentSession: body.parent_session || "",
+                rootSeq: body.root_seq ? BigInt(body.root_seq) : 0n,
+                rootMessage: body.root_message || "",
+                refs: body.refs || [],
+                attachments: (body.attachments || []).map((a) => ({
+                  name: a.name,
+                  mimeType: a.mime_type,
+                  data: toBytes(a.data),
+                })),
+              },
+              { signal: sig },
+            ),
+          30_000,
         );
         if (res.sessionInfoJson.length > 0) {
           return decodeJSON<SessionInfo>(res.sessionInfoJson, {
@@ -918,7 +959,7 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     listGateways: async (kind = "", signal?: AbortSignal): Promise<GatewayRecord[]> => {
       try {
-        const res = await rpc.listGateways({ kind }, { signal });
+        const res = await withTimeout(signal, (sig) => rpc.listGateways({ kind }, { signal: sig }));
         return res.gateways.map(fromProtoGateway);
       } catch (err) {
         toApiError(err);
@@ -929,19 +970,21 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
       signal?: AbortSignal,
     ): Promise<GatewayRecord> => {
       try {
-        const res = await rpc.upsertGateway(
-          {
-            name: params.name,
-            kind: params.kind,
-            label: params.label || "",
-            enabled: params.enabled,
-            configJson: params.config
-              ? encoder.encode(JSON.stringify(params.config))
-              : new Uint8Array(),
-            status: params.status || "",
-            error: params.error || "",
-          },
-          { signal },
+        const res = await withTimeout(signal, (sig) =>
+          rpc.upsertGateway(
+            {
+              name: params.name,
+              kind: params.kind,
+              label: params.label || "",
+              enabled: params.enabled,
+              configJson: params.config
+                ? encoder.encode(JSON.stringify(params.config))
+                : new Uint8Array(),
+              status: params.status || "",
+              error: params.error || "",
+            },
+            { signal: sig },
+          ),
         );
         if (!res.gateway) {
           throw new ApiError("empty gateway response", 500);
@@ -953,7 +996,9 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     deleteGateway: async (name: string, signal?: AbortSignal): Promise<{ removed: boolean }> => {
       try {
-        const res = await rpc.deleteGateway({ name }, { signal });
+        const res = await withTimeout(signal, (sig) =>
+          rpc.deleteGateway({ name }, { signal: sig }),
+        );
         return { removed: res.removed };
       } catch (err) {
         toApiError(err);
@@ -964,13 +1009,15 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
       signal?: AbortSignal,
     ): Promise<RoomBinding[]> => {
       try {
-        const res = await rpc.listRoomBindings(
-          {
-            session: filter.session || "",
-            gateway: filter.gateway || "",
-            channel: filter.channel || "",
-          },
-          { signal },
+        const res = await withTimeout(signal, (sig) =>
+          rpc.listRoomBindings(
+            {
+              session: filter.session || "",
+              gateway: filter.gateway || "",
+              channel: filter.channel || "",
+            },
+            { signal: sig },
+          ),
         );
         return res.bindings.map(fromProtoRoomBinding);
       } catch (err) {
@@ -979,17 +1026,19 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     bindRoom: async (params: BindRoomParams, signal?: AbortSignal): Promise<RoomBinding> => {
       try {
-        const res = await rpc.bindRoom(
-          {
-            session: params.session,
-            gateway: params.gateway,
-            channel: params.channel,
-            label: params.label || "",
-            direction: params.direction || "bidirectional",
-            relayHumans: params.relay_humans,
-            meta: params.meta || {},
-          },
-          { signal },
+        const res = await withTimeout(signal, (sig) =>
+          rpc.bindRoom(
+            {
+              session: params.session,
+              gateway: params.gateway,
+              channel: params.channel,
+              label: params.label || "",
+              direction: params.direction || "bidirectional",
+              relayHumans: params.relay_humans,
+              meta: params.meta || {},
+            },
+            { signal: sig },
+          ),
         );
         if (!res.binding) {
           throw new ApiError("empty binding response", 500);
@@ -1004,13 +1053,15 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
       signal?: AbortSignal,
     ): Promise<{ removed: boolean }> => {
       try {
-        const res = await rpc.unbindRoom(
-          {
-            gateway: params.gateway,
-            channel: params.channel,
-            session: params.session || "",
-          },
-          { signal },
+        const res = await withTimeout(signal, (sig) =>
+          rpc.unbindRoom(
+            {
+              gateway: params.gateway,
+              channel: params.channel,
+              session: params.session || "",
+            },
+            { signal: sig },
+          ),
         );
         return { removed: res.removed };
       } catch (err) {
@@ -1019,7 +1070,7 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     attention: async (signal?: AbortSignal): Promise<AttentionResult> => {
       try {
-        const res = await rpc.listAttention({}, { signal });
+        const res = await withTimeout(signal, (sig) => rpc.listAttention({}, { signal: sig }));
         return { items: res.items.map(fromProtoAttentionItem) };
       } catch (err) {
         toApiError(err);
@@ -1030,14 +1081,19 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
       signal?: AbortSignal,
     ): Promise<AttentionChatResult> => {
       try {
-        const res = await rpc.openAttentionChat(
-          {
-            kind: body.kind,
-            id: body.id,
-            title: body.title || "",
-            why: body.why || "",
-          },
-          { signal },
+        const res = await withTimeout(
+          signal,
+          (sig) =>
+            rpc.openAttentionChat(
+              {
+                kind: body.kind,
+                id: body.id,
+                title: body.title || "",
+                why: body.why || "",
+              },
+              { signal: sig },
+            ),
+          30_000,
         );
         return {
           kind: res.kind,
@@ -1056,15 +1112,20 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
       signal?: AbortSignal,
     ): Promise<AttentionChatResult> => {
       try {
-        const res = await rpc.answerAttention(
-          {
-            expectedTitle: body.expected_title || "",
-            kind: body.kind,
-            id: body.id,
-            option: body.option,
-            note: body.note || "",
-          },
-          { signal },
+        const res = await withTimeout(
+          signal,
+          (sig) =>
+            rpc.answerAttention(
+              {
+                expectedTitle: body.expected_title || "",
+                kind: body.kind,
+                id: body.id,
+                option: body.option,
+                note: body.note || "",
+              },
+              { signal: sig },
+            ),
+          30_000,
         );
         return {
           kind: res.kind,
@@ -1085,7 +1146,9 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
       signal?: AbortSignal,
     ): Promise<SessionEventsPage> => {
       try {
-        const res = await rpc.listSessionEvents({ id, before: BigInt(before), limit }, { signal });
+        const res = await withTimeout(signal, (sig) =>
+          rpc.listSessionEvents({ id, before: BigInt(before), limit }, { signal: sig }),
+        );
         return {
           events: res.events.map(fromProtoSessionEvent),
           first: Number(res.first),
@@ -1096,7 +1159,7 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
     },
     traceView: async (ref: string, signal?: AbortSignal): Promise<TicketViewResponse> => {
       try {
-        const res = await rpc.getTrace({ ref }, { signal });
+        const res = await withTimeout(signal, (sig) => rpc.getTrace({ ref }, { signal: sig }));
         return decodeJSON<TicketViewResponse>(res.traceJson, {
           ticket: { id: ref, project: "", kind: "", title: ref, status: "" },
         });
@@ -1126,18 +1189,41 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
 
       void (async () => {
         let backoff = 500;
+        let lastOverviewBytes: Uint8Array | null = null;
+        let lastSystemBytes: Uint8Array | null = null;
+        let lastImprovementsBytes: Uint8Array | null = null;
+
         while (!closed) {
+          const attemptCtrl = new AbortController();
+          const onOuterAbort = () => attemptCtrl.abort();
+          ctrl.signal.addEventListener("abort", onOuterAbort, { once: true });
+
+          let stallTimer: ReturnType<typeof setTimeout> | null = null;
+          let stalled = false;
+          const resetStallTimer = () => {
+            if (stallTimer) clearTimeout(stallTimer);
+            stallTimer = setTimeout(() => {
+              stalled = true;
+              attemptCtrl.abort();
+            }, LIVE_STREAM_STALL_TIMEOUT_MS);
+          };
+
+          let connectedAt = 0;
           try {
             onState(backoff === 500 ? "connecting" : "reconnecting");
-            let connected = false;
-            for await (const msg of rpc.streamLive({}, { signal: ctrl.signal })) {
+            resetStallTimer();
+            for await (const msg of rpc.streamLive({}, { signal: attemptCtrl.signal })) {
               if (closed) return;
-              if (!connected) {
-                connected = true;
-                backoff = 500;
+              resetStallTimer();
+              if (connectedAt === 0) {
+                connectedAt = Date.now();
                 onState("connected");
+              } else if (Date.now() - connectedAt >= HEALTHY_STREAM_MS) {
+                backoff = 500;
               }
               switch (msg.payload.case) {
+                case "keepalive":
+                  break;
                 case "chats":
                   onEvent({
                     kind: "chats",
@@ -1157,16 +1243,30 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
                   });
                   break;
                 case "overviewJson":
-                  onEvent({
-                    kind: "overview",
-                    data: decodeJSON(msg.payload.value, { runs: [], truncated: false }),
-                  });
+                  if (!bytesEqual(lastOverviewBytes, msg.payload.value)) {
+                    lastOverviewBytes = msg.payload.value;
+                    onEvent({
+                      kind: "overview",
+                      data: slimOverviewResponse(
+                        decodeJSON<OverviewResponse>(msg.payload.value, {
+                          runs: [],
+                          truncated: false,
+                        }),
+                      ),
+                    });
+                  }
                   break;
                 case "systemJson":
-                  onEvent({ kind: "system", data: decodeJSON(msg.payload.value, {}) });
+                  if (!bytesEqual(lastSystemBytes, msg.payload.value)) {
+                    lastSystemBytes = msg.payload.value;
+                    onEvent({ kind: "system", data: decodeJSON(msg.payload.value, {}) });
+                  }
                   break;
                 case "improvementsJson":
-                  onEvent({ kind: "improvements", data: decodeJSON(msg.payload.value, {}) });
+                  if (!bytesEqual(lastImprovementsBytes, msg.payload.value)) {
+                    lastImprovementsBytes = msg.payload.value;
+                    onEvent({ kind: "improvementsRaw", data: msg.payload.value });
+                  }
                   break;
                 case "embeds":
                   onEvent({
@@ -1187,14 +1287,24 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
             }
           } catch (err) {
             if (closed) return;
-            const message =
-              err instanceof ConnectError ? err.rawMessage || err.message : String(err);
-            onState("error", { error: message });
+            if (!stalled) {
+              const message =
+                err instanceof ConnectError ? err.rawMessage || err.message : String(err);
+              onState("error", { error: message });
+            }
+          } finally {
+            if (stallTimer) clearTimeout(stallTimer);
+            ctrl.signal.removeEventListener("abort", onOuterAbort);
           }
+
           if (closed) return;
+          if (connectedAt > 0 && Date.now() - connectedAt >= HEALTHY_STREAM_MS) {
+            backoff = 500;
+          }
           onState("reconnecting");
+          const delay = stalled ? 250 : jitteredBackoff(backoff);
           await new Promise<void>((resolve) => {
-            const t = setTimeout(resolve, backoff);
+            const t = setTimeout(resolve, delay);
             ctrl.signal.addEventListener(
               "abort",
               () => {
@@ -1236,9 +1346,9 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
         let lastSeq = sessionOpts.since ?? 0;
         let backoff = 500;
         while (!closed) {
+          let connectedAt = 0;
           try {
             onState(backoff === 500 ? "connecting" : "reconnecting");
-            let connected = false;
             for await (const msg of rpc.streamSession(
               {
                 id,
@@ -1248,10 +1358,11 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
               { signal: ctrl.signal },
             )) {
               if (closed) return;
-              if (!connected) {
-                connected = true;
-                backoff = 500;
+              if (connectedAt === 0) {
+                connectedAt = Date.now();
                 onState("connected");
+              } else if (Date.now() - connectedAt >= HEALTHY_STREAM_MS) {
+                backoff = 500;
               }
               if (msg.payload.case === "event") {
                 const ev = fromProtoSessionEvent(msg.payload.value);
@@ -1279,9 +1390,13 @@ export function createDeskClient(opts: DeskClientOptions = {}) {
             onState("error", { error: message });
           }
           if (closed) return;
+          if (connectedAt > 0 && Date.now() - connectedAt >= HEALTHY_STREAM_MS) {
+            backoff = 500;
+          }
           onState("reconnecting");
+          const delay = jitteredBackoff(backoff);
           await new Promise<void>((resolve) => {
-            const t = setTimeout(resolve, backoff);
+            const t = setTimeout(resolve, delay);
             ctrl.signal.addEventListener(
               "abort",
               () => {

@@ -4,7 +4,7 @@ import { useSetAtom } from "jotai";
 import { useMemo, useState } from "react";
 import { InlineText } from "@/components/InlineText";
 import { Markdown } from "@/components/Markdown";
-import { useDeskLive } from "@/hooks/useDeskLive";
+import { useDeskAttention, useDeskRefresh, useDeskWhoami } from "@/hooks/useDeskLive";
 import { cleanAttentionBody, cleanAttentionTitle } from "@/lib/attention";
 import { deskClient, type AttentionItem, type ChatSession } from "@/lib/client";
 import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
@@ -22,7 +22,9 @@ export function AttentionView({
   onSelectChat,
   onJobshopLink,
 }: AttentionViewProps) {
-  const { attention, writable, refresh } = useDeskLive();
+  const { attention } = useDeskAttention();
+  const { writable } = useDeskWhoami();
+  const refresh = useDeskRefresh();
   const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
 
   const [filter, setFilter] = useState("");

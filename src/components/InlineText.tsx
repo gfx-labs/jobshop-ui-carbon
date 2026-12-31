@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, memo, useMemo } from "react";
 import { parseInlineLinks, type JobshopLinkKind } from "@/lib/jobshopLinks";
 
 interface InlineTextProps {
@@ -6,8 +6,8 @@ interface InlineTextProps {
   onJobshopLink?: (kind: JobshopLinkKind, id: string) => void;
 }
 
-export function InlineText({ text, onJobshopLink }: InlineTextProps) {
-  const parts = parseInlineLinks(text);
+export const InlineText = memo(function InlineText({ text, onJobshopLink }: InlineTextProps) {
+  const parts = useMemo(() => parseInlineLinks(text), [text]);
   if (parts.length === 0) return null;
 
   return (
@@ -61,4 +61,4 @@ export function InlineText({ text, onJobshopLink }: InlineTextProps) {
       })}
     </>
   );
-}
+});

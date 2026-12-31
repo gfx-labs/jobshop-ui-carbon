@@ -108,3 +108,45 @@ export function useTableSort<T, K extends string>(
 
   return { sorted, sort, toggleSort, headerSortProps };
 }
+
+export function paginateItems<T>(
+  items: readonly T[],
+  page: number,
+  pageSize: number,
+): { pageItems: T[]; page: number; totalPages: number } {
+  const safeSize = Math.max(1, pageSize);
+  const totalPages = Math.max(1, Math.ceil(items.length / safeSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * safeSize;
+  return {
+    pageItems: items.slice(start, start + safeSize),
+    page: safePage,
+    totalPages,
+  };
+}
+
+export function useTablePagination<T>(items: readonly T[], defaultPageSize = 50) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(defaultPageSize);
+
+  const { pageItems, page: clampedPage } = useMemo(
+    () => paginateItems(items, page, pageSize),
+    [items, page, pageSize],
+  );
+
+  const onPaginationChange = useCallback(
+    ({ page: nextPage, pageSize: nextSize }: { page: number; pageSize: number }) => {
+      setPageSize(nextSize);
+      setPage(nextSize !== pageSize ? 1 : nextPage);
+    },
+    [pageSize],
+  );
+
+  return {
+    pageItems,
+    page: clampedPage,
+    pageSize,
+    totalItems: items.length,
+    onPaginationChange,
+  };
+}

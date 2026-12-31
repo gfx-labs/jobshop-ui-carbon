@@ -1,10 +1,11 @@
-import { ScaleTypes, SimpleBarChart, type BarChartOptions } from "@carbon/charts-react";
+import { ScaleTypes, type BarChartOptions } from "@carbon/charts";
 import { DataBase, Renew, Terminal } from "@carbon/icons-react";
 import {
   Button,
   DataTable,
   InlineLoading,
   InlineNotification,
+  Pagination,
   Search,
   Table,
   TableBody,
@@ -17,19 +18,20 @@ import {
   Tile,
   Toggle,
 } from "@carbon/react";
-import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { InlineText } from "@/components/InlineText";
 import { PoolUtilizationPanel } from "@/components/PoolUtilizationPanel";
-import { deskKeys } from "@/hooks/useDeskLive";
-import { deskClient } from "@/lib/client";
+import { SafeCarbonChart } from "@/components/SafeCarbonChart";
+import { useDeskSystem } from "@/hooks/useDeskLive";
 import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
 import { isPoolActive, poolGroupKey, sortPoolsByActivity, summarizePools } from "@/lib/pools";
-import { useTableSort } from "@/lib/tableSort";
+import { useTablePagination, useTableSort } from "@/lib/tableSort";
 import { formatDurationMs, formatRelativeTime } from "@/lib/utils";
 import { carbonThemeAtom } from "@/state/atoms";
+
+const PAGE_SIZES = [25, 50, 100];
 
 const POOL_HEADERS = [
   { key: "name", header: "Pool" },
@@ -60,13 +62,10 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
   const [poolQuery, setPoolQuery] = useState("");
   const [activeOnly, setActiveOnly] = useState(true);
 
-  const systemQ = useQuery({
-    queryKey: deskKeys.system,
-    queryFn: ({ signal }) => deskClient.system(signal),
-    staleTime: 10_000,
-  });
+  const systemQ = useDeskSystem();
 
   const sys = systemQ.data;
+  const waitingForData = !sys && !systemQ.isError;
   const pools = useMemo(() => sys?.pools?.pools ?? [], [sys?.pools?.pools]);
   const poolSummary = useMemo(() => summarizePools(sys?.pools), [sys?.pools]);
   const sessions = useMemo(() => sys?.sessions ?? [], [sys?.sessions]);
@@ -111,6 +110,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
     filteredPools,
     poolSortAccessors,
   );
+  const poolPage = useTablePagination(sortedPools, 50);
 
   const sessionSortAccessors = useMemo(
     () => ({
@@ -126,6 +126,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
     sessions,
     sessionSortAccessors,
   );
+  const sessionPage = useTablePagination(sortedSessions, 50);
 
   const stepChartData = useMemo(() => {
     const steps = sys?.status?.steps ?? {};
@@ -138,7 +139,6 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
   const stepChartOptions: BarChartOptions = useMemo(
     () => ({
       title: "Supervisor tick step latency (ms)",
-      resizable: true,
       height: "220px",
       theme,
       axes: {
@@ -170,7 +170,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
       </div>
 
       <div className="js-page-scroll">
-        {systemQ.isLoading ? (
+        {waitingForData ? (
           <InlineLoading description="Loading system telemetry…" />
         ) : systemQ.isError ? (
           <InlineNotification
@@ -223,7 +223,12 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
             <div className="js-charts-grid" style={{ marginBottom: 0 }}>
               <Tile className="js-chart-tile">
                 {stepChartData.length > 0 ? (
-                  <SimpleBarChart data={stepChartData} options={stepChartOptions} />
+                  <SafeCarbonChart
+                    kind="simple-bar"
+                    title="Supervisor tick step latency"
+                    data={stepChartData}
+                    options={stepChartOptions}
+                  />
                 ) : (
                   <div>
                     <h3 className="js-section-heading">Supervisor tick step latency</h3>
@@ -272,7 +277,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                 </div>
               </div>
               <DataTable
-                rows={sortedPools.map((p) => ({ id: p.name }))}
+                rows={poolPage.pageItems.map((p) => ({ id: p.name }))}
                 headers={POOL_HEADERS}
                 size="sm"
               >
@@ -293,7 +298,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {sortedPools.length === 0 ? (
+                        {poolPage.pageItems.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
                               <span className="js-muted">
@@ -304,7 +309,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                             </TableCell>
                           </TableRow>
                         ) : (
-                          sortedPools.map((p) => {
+                          poolPage.pageItems.map((p) => {
                             const paused = !!sys?.pools?.paused?.[p.name];
                             const quarantined = !!sys?.pools?.quarantined?.[p.name];
                             const utilPct =
@@ -366,6 +371,16 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                         )}
                       </TableBody>
                     </Table>
+                    {poolPage.totalItems > PAGE_SIZES[0] && (
+                      <Pagination
+                        size="sm"
+                        page={poolPage.page}
+                        pageSize={poolPage.pageSize}
+                        pageSizes={PAGE_SIZES}
+                        totalItems={poolPage.totalItems}
+                        onChange={poolPage.onPaginationChange}
+                      />
+                    )}
                   </TableContainer>
                 )}
               </DataTable>
@@ -377,7 +392,7 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                 Active Sessions ({sessions.length})
               </h2>
               <DataTable
-                rows={sortedSessions.map((s) => ({ id: s.id }))}
+                rows={sessionPage.pageItems.map((s) => ({ id: s.id }))}
                 headers={SESSION_HEADERS}
                 size="sm"
               >
@@ -398,14 +413,14 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {sortedSessions.length === 0 ? (
+                        {sessionPage.pageItems.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={headers.length}>
                               <span className="js-muted">No active sessions.</span>
                             </TableCell>
                           </TableRow>
                         ) : (
-                          sortedSessions.map((s) => (
+                          sessionPage.pageItems.map((s) => (
                             <TableRow key={s.id}>
                               <TableCell className="js-mono">{s.id}</TableCell>
                               <TableCell>
@@ -437,6 +452,16 @@ export function SystemView({ onJobshopLink }: SystemViewProps) {
                         )}
                       </TableBody>
                     </Table>
+                    {sessionPage.totalItems > PAGE_SIZES[0] && (
+                      <Pagination
+                        size="sm"
+                        page={sessionPage.page}
+                        pageSize={sessionPage.pageSize}
+                        pageSizes={PAGE_SIZES}
+                        totalItems={sessionPage.totalItems}
+                        onChange={sessionPage.onPaginationChange}
+                      />
+                    )}
                   </TableContainer>
                 )}
               </DataTable>

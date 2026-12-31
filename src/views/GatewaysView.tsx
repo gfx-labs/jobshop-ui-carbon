@@ -24,7 +24,7 @@ import {
 } from "@carbon/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { deskKeys, useDeskLive } from "@/hooks/useDeskLive";
+import { deskKeys, useDeskWhoami } from "@/hooks/useDeskLive";
 import { deskClient, type GatewayRecord, type RoomBinding } from "@/lib/client";
 import { timestampSortValue, useTableSort } from "@/lib/tableSort";
 import { formatRelativeTime } from "@/lib/utils";
@@ -49,7 +49,7 @@ const BINDING_HEADERS = [
 
 export function GatewaysView() {
   const queryClient = useQueryClient();
-  const { admin } = useDeskLive();
+  const { admin } = useDeskWhoami();
 
   const gatewaysQ = useQuery({
     queryKey: deskKeys.gateways,

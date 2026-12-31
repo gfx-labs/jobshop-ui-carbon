@@ -30,3 +30,4 @@ export const draftRefsAtom = atom<string[]>([]);
 export const createRoomOpenAtom = atom<boolean>(false);
 export const liveConnectionAtom = atom<StreamState>("connecting");
 export const liveErrorAtom = atom<string>("");
+export const liveFallbackFetchAtom = atom<boolean>(false);

@@ -4,6 +4,7 @@ import {
   DataTable,
   InlineLoading,
   InlineNotification,
+  Pagination,
   Tab,
   TabList,
   TabPanel,
@@ -18,14 +19,12 @@ import {
   Tabs,
   Tag,
 } from "@carbon/react";
-import { useQuery } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
 import { useMemo } from "react";
 import { InlineText } from "@/components/InlineText";
-import { deskKeys } from "@/hooks/useDeskLive";
-import { deskClient } from "@/lib/client";
+import { useDeskImprovements } from "@/hooks/useDeskLive";
 import { plainInlineText, type JobshopLinkKind } from "@/lib/jobshopLinks";
-import { timestampSortValue, useTableSort } from "@/lib/tableSort";
+import { timestampSortValue, useTablePagination, useTableSort } from "@/lib/tableSort";
 import { formatRelativeTime } from "@/lib/utils";
 import { inspectedTicketIdAtom } from "@/state/atoms";
 
@@ -48,6 +47,8 @@ const EDIT_HEADERS = [
   { key: "created", header: "Created" },
 ];
 
+const PAGE_SIZES = [25, 50, 100];
+
 interface ImprovementsViewProps {
   onJobshopLink: (kind: JobshopLinkKind, id: string) => void;
 }
@@ -55,11 +56,7 @@ interface ImprovementsViewProps {
 export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
   const setInspectTicket = useSetAtom(inspectedTicketIdAtom);
 
-  const impQ = useQuery({
-    queryKey: deskKeys.improvements,
-    queryFn: ({ signal }) => deskClient.improvements(signal),
-    staleTime: 20_000,
-  });
+  const impQ = useDeskImprovements();
 
   const learnings = useMemo(() => impQ.data?.learnings ?? [], [impQ.data?.learnings]);
   const edits = useMemo(() => impQ.data?.edits ?? [], [impQ.data?.edits]);
@@ -80,6 +77,7 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
     learnings,
     learningSortAccessors,
   );
+  const learningPage = useTablePagination(sortedLearnings, 50);
 
   const editSortAccessors = useMemo(
     () => ({
@@ -96,6 +94,9 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
     edits,
     editSortAccessors,
   );
+  const editPage = useTablePagination(sortedEdits, 50);
+
+  const waitingForData = !impQ.data && !impQ.isError;
 
   return (
     <>
@@ -115,7 +116,7 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
       </div>
 
       <div className="js-page-scroll">
-        {impQ.isLoading ? (
+        {waitingForData ? (
           <InlineLoading description="Loading improvements…" />
         ) : impQ.isError ? (
           <InlineNotification
@@ -134,7 +135,7 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
             <TabPanels>
               <TabPanel>
                 <DataTable
-                  rows={sortedLearnings.map((l) => ({ id: String(l.id) }))}
+                  rows={learningPage.pageItems.map((l) => ({ id: String(l.id) }))}
                   headers={LEARNING_HEADERS}
                   size="sm"
                 >
@@ -155,14 +156,14 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {sortedLearnings.length === 0 ? (
+                          {learningPage.pageItems.length === 0 ? (
                             <TableRow>
                               <TableCell colSpan={headers.length}>
                                 <span className="js-muted">No learnings recorded yet.</span>
                               </TableCell>
                             </TableRow>
                           ) : (
-                            sortedLearnings.map((l) => (
+                            learningPage.pageItems.map((l) => (
                               <TableRow key={l.id}>
                                 <TableCell className="js-mono">#{l.id}</TableCell>
                                 <TableCell>
@@ -214,6 +215,16 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
                           )}
                         </TableBody>
                       </Table>
+                      {learningPage.totalItems > PAGE_SIZES[0] && (
+                        <Pagination
+                          size="sm"
+                          page={learningPage.page}
+                          pageSize={learningPage.pageSize}
+                          pageSizes={PAGE_SIZES}
+                          totalItems={learningPage.totalItems}
+                          onChange={learningPage.onPaginationChange}
+                        />
+                      )}
                     </TableContainer>
                   )}
                 </DataTable>
@@ -221,7 +232,7 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
 
               <TabPanel>
                 <DataTable
-                  rows={sortedEdits.map((e) => ({ id: String(e.id) }))}
+                  rows={editPage.pageItems.map((e) => ({ id: String(e.id) }))}
                   headers={EDIT_HEADERS}
                   size="sm"
                 >
@@ -242,14 +253,14 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {sortedEdits.length === 0 ? (
+                          {editPage.pageItems.length === 0 ? (
                             <TableRow>
                               <TableCell colSpan={headers.length}>
                                 <span className="js-muted">No memory edits recorded yet.</span>
                               </TableCell>
                             </TableRow>
                           ) : (
-                            sortedEdits.map((e) => (
+                            editPage.pageItems.map((e) => (
                               <TableRow key={e.id}>
                                 <TableCell className="js-mono">#{e.id}</TableCell>
                                 <TableCell className="js-mono">{e.path || "—"}</TableCell>
@@ -274,6 +285,16 @@ export function ImprovementsView({ onJobshopLink }: ImprovementsViewProps) {
                           )}
                         </TableBody>
                       </Table>
+                      {editPage.totalItems > PAGE_SIZES[0] && (
+                        <Pagination
+                          size="sm"
+                          page={editPage.page}
+                          pageSize={editPage.pageSize}
+                          pageSizes={PAGE_SIZES}
+                          totalItems={editPage.totalItems}
+                          onChange={editPage.onPaginationChange}
+                        />
+                      )}
                     </TableContainer>
                   )}
                 </DataTable>

@@ -1,6 +1,7 @@
-import { ScaleTypes, StackedBarChart, type BarChartOptions } from "@carbon/charts-react";
+import { ScaleTypes, type StackedBarChartOptions } from "@carbon/charts";
 import { ContentSwitcher, Switch, Tag } from "@carbon/react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
+import { SafeCarbonChart } from "@/components/SafeCarbonChart";
 import type { PoolStatusResult } from "@/lib/client";
 import { groupPoolsByInstance, summarizePools, topActivePools } from "@/lib/pools";
 import type { CarbonThemeName } from "@/state/atoms";
@@ -14,7 +15,7 @@ interface PoolUtilizationPanelProps {
 
 type PoolChartMode = "instance" | "active";
 
-export function PoolUtilizationPanel({
+export const PoolUtilizationPanel = memo(function PoolUtilizationPanel({
   poolStatus,
   theme,
   title = "Worker pools",
@@ -22,9 +23,10 @@ export function PoolUtilizationPanel({
 }: PoolUtilizationPanelProps) {
   const pools = poolStatus?.pools ?? [];
   const summary = useMemo(() => summarizePools(poolStatus), [poolStatus]);
-  const [mode, setMode] = useState<PoolChartMode>(() =>
-    pools.length > 10 ? "instance" : "active",
-  );
+  // Default automatically to grouped-by-instance once >10 pools load, unless the
+  // operator explicitly toggled the switcher.
+  const [userMode, setUserMode] = useState<PoolChartMode | null>(null);
+  const mode: PoolChartMode = userMode ?? (pools.length > 10 ? "instance" : "active");
 
   const grouped = useMemo(() => groupPoolsByInstance(pools), [pools]);
   const activeTop = useMemo(() => topActivePools(pools, topLimit), [pools, topLimit]);
@@ -61,10 +63,9 @@ export function PoolUtilizationPanel({
   const rowCount = mode === "instance" ? activeGroups.length : activeTop.length;
   const chartHeight = `${Math.max(180, Math.min(360, rowCount * 24 + 64))}px`;
 
-  const chartOptions: BarChartOptions = useMemo(
+  const chartOptions: StackedBarChartOptions = useMemo(
     () => ({
       title: "",
-      resizable: true,
       height: chartHeight,
       theme,
       axes: {
@@ -122,7 +123,7 @@ export function PoolUtilizationPanel({
               selectedIndex={mode === "instance" ? 0 : 1}
               onChange={(e) => {
                 if (e.name === "instance" || e.name === "active") {
-                  setMode(e.name);
+                  setUserMode(e.name);
                 }
               }}
             >
@@ -175,8 +176,8 @@ export function PoolUtilizationPanel({
           All {summary.totalPools} pools are currently idle with no queued work.
         </p>
       ) : (
-        <StackedBarChart data={chartData} options={chartOptions} />
+        <SafeCarbonChart kind="stacked-bar" title={title} data={chartData} options={chartOptions} />
       )}
     </div>
   );
-}
+});

@@ -12,7 +12,7 @@ import {
   UpToTop,
 } from "@carbon/icons-react";
 import { Button, InlineLoading, InlineNotification, Tag } from "@carbon/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { InlineText } from "@/components/InlineText";
 import { Markdown } from "@/components/Markdown";
 import type { ChatSession, SessionEvent, StreamState } from "@/lib/client";
@@ -28,6 +28,8 @@ import {
   type TranscriptRow,
 } from "@/lib/session";
 import { cx, formatTime } from "@/lib/utils";
+
+const EMPTY_THREADS: ChatSession[] = [];
 
 interface TranscriptViewProps {
   frames: SessionEvent[];
@@ -47,7 +49,7 @@ interface TranscriptViewProps {
   onJobshopLink?: (kind: JobshopLinkKind, id: string) => void;
 }
 
-function ToolCallCard({ row }: { row: TranscriptRow }) {
+const ToolCallCard = memo(function ToolCallCard({ row }: { row: TranscriptRow }) {
   const [open, setOpen] = useState(false);
   const tool = row.tool;
   if (!tool) return null;
@@ -130,9 +132,9 @@ function ToolCallCard({ row }: { row: TranscriptRow }) {
       )}
     </div>
   );
-}
+});
 
-function ReasoningDisclosure({ text }: { text: string }) {
+const ReasoningDisclosure = memo(function ReasoningDisclosure({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="js-tool-card">
@@ -152,11 +154,20 @@ function ReasoningDisclosure({ text }: { text: string }) {
       )}
     </div>
   );
-}
+});
 
-function PromptDebugDisclosure({ context, rawPrompt }: { context?: string; rawPrompt?: string }) {
+const PromptDebugDisclosure = memo(function PromptDebugDisclosure({
+  context,
+  rawPrompt,
+}: {
+  context?: string;
+  rawPrompt?: string;
+}) {
   const [open, setOpen] = useState(false);
-  const extra = rawPrompt ? rawExtra(rawPrompt, context) : "";
+  const extra = useMemo(
+    () => (rawPrompt ? rawExtra(rawPrompt, context) : ""),
+    [rawPrompt, context],
+  );
   if (!context && !extra) return null;
 
   return (
@@ -181,7 +192,276 @@ function PromptDebugDisclosure({ context, rawPrompt }: { context?: string; rawPr
       )}
     </div>
   );
+});
+
+interface TranscriptRowItemProps {
+  row: TranscriptRow;
+  linkedThreads: ChatSession[];
+  currentUser?: string;
+  showControllerTurns: boolean;
+  canForkThread: boolean;
+  onForkThread?: (row: TranscriptRow, textPreview: string) => void;
+  onSelectThread?: (thread: ChatSession) => void;
+  onJobshopLink?: (kind: JobshopLinkKind, id: string) => void;
 }
+
+function areTranscriptRowPropsEqual(
+  prev: TranscriptRowItemProps,
+  next: TranscriptRowItemProps,
+): boolean {
+  if (
+    prev.currentUser !== next.currentUser ||
+    prev.showControllerTurns !== next.showControllerTurns ||
+    prev.canForkThread !== next.canForkThread ||
+    prev.linkedThreads !== next.linkedThreads ||
+    prev.onForkThread !== next.onForkThread ||
+    prev.onSelectThread !== next.onSelectThread ||
+    prev.onJobshopLink !== next.onJobshopLink
+  ) {
+    return false;
+  }
+  const a = prev.row;
+  const b = next.row;
+  if (a === b) return true;
+  return (
+    a.key === b.key &&
+    a.type === b.type &&
+    a.text === b.text &&
+    a.error === b.error &&
+    a.time === b.time &&
+    a.context === b.context &&
+    a.raw_prompt === b.raw_prompt &&
+    a.tool?.id === b.tool?.id &&
+    a.tool?.status === b.tool?.status &&
+    a.tool?.output === b.tool?.output &&
+    a.tool?.input === b.tool?.input &&
+    a.tool?.title === b.tool?.title &&
+    a.tool?.intent === b.tool?.intent &&
+    a.tool?.target === b.tool?.target &&
+    a.images?.length === b.images?.length &&
+    a.messages?.length === b.messages?.length &&
+    a.pending?.state === b.pending?.state &&
+    a.pending?.text === b.pending?.text
+  );
+}
+
+const TranscriptRowItem = memo(function TranscriptRowItem({
+  row,
+  linkedThreads,
+  currentUser,
+  showControllerTurns,
+  canForkThread,
+  onForkThread,
+  onSelectThread,
+  onJobshopLink,
+}: TranscriptRowItemProps) {
+  const role = roleOf(row);
+
+  if (row.error) {
+    return (
+      <InlineNotification
+        kind="error"
+        lowContrast
+        title="Session error"
+        subtitle={row.error}
+        hideCloseButton
+      />
+    );
+  }
+
+  if (row.pending) {
+    return (
+      <div className="js-msg-human-wrap js-msg-human-wrap--self">
+        <div className="js-msg-bubble js-msg-bubble--self" style={{ opacity: 0.85 }}>
+          <div style={{ whiteSpace: "pre-wrap" }}>{row.pending.text}</div>
+          {row.pending.attachments.length > 0 && (
+            <div className="js-row" style={{ marginTop: "0.375rem" }}>
+              {row.pending.attachments.map((name, i) => (
+                <Tag key={i} type="cool-gray" size="sm">
+                  {name}
+                </Tag>
+              ))}
+            </div>
+          )}
+          <div className="js-muted" style={{ fontSize: "0.6875rem", marginTop: "0.25rem" }}>
+            {row.pending.state === "sending" ? "Sending…" : "Queued"}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (role === "human") {
+    const msgs = row.messages || [];
+    const isNote = row.type === "note";
+    return (
+      <div className="js-stack" style={{ gap: "0.375rem" }}>
+        {msgs.map((m) => {
+          const who = m.origin?.author || senderOf(m.from, currentUser);
+          const isSelf = who === "You" && !m.origin;
+          return (
+            <div
+              key={m.id}
+              className={cx(
+                "js-msg-human-wrap",
+                isSelf ? "js-msg-human-wrap--self" : "js-msg-human-wrap--other",
+              )}
+            >
+              <div
+                className={cx(
+                  "js-msg-bubble",
+                  isSelf && "js-msg-bubble--self",
+                  (isNote || m.passive) && "js-msg-bubble--note",
+                )}
+              >
+                <div className="js-row-between" style={{ marginBottom: "0.25rem" }}>
+                  <div className="js-row" style={{ gap: "0.375rem" }}>
+                    <span style={{ fontSize: "0.75rem", fontWeight: 600 }}>{who}</span>
+                    {m.origin && (
+                      <Tag type="purple" size="sm">
+                        {m.origin.gateway}
+                      </Tag>
+                    )}
+                    {(isNote || m.passive) && (
+                      <Tag type="gray" size="sm">
+                        note
+                      </Tag>
+                    )}
+                  </div>
+                  <span className="js-muted" style={{ fontSize: "0.6875rem" }}>
+                    {formatTime(row.time)}
+                  </span>
+                </div>
+                <div style={{ whiteSpace: "pre-wrap" }}>
+                  <InlineText text={m.text} onJobshopLink={onJobshopLink} />
+                </div>
+                {(canForkThread || linkedThreads.length > 0) && (
+                  <div className="js-row" style={{ marginTop: "0.5rem" }}>
+                    {linkedThreads.map((th) => (
+                      <Button
+                        key={th.id}
+                        kind="ghost"
+                        size="sm"
+                        renderIcon={Branch}
+                        onClick={() => onSelectThread?.(th)}
+                      >
+                        {th.title || th.id.slice(0, 8)}
+                      </Button>
+                    ))}
+                    {canForkThread && row.seq && onForkThread && (
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        renderIcon={Branch}
+                        onClick={() => onForkThread(row, m.text.slice(0, 140))}
+                      >
+                        Thread
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {showControllerTurns && (
+          <PromptDebugDisclosure context={row.context} rawPrompt={row.raw_prompt} />
+        )}
+      </div>
+    );
+  }
+
+  if (role === "controller") {
+    if (!showControllerTurns) return null;
+    return (
+      <div className="js-tool-card" style={{ padding: "0.5rem 0.75rem" }}>
+        <div className="js-row-between">
+          <span className="js-muted" style={{ fontSize: "0.75rem" }}>
+            Controller turn started
+          </span>
+          <span className="js-muted" style={{ fontSize: "0.6875rem" }}>
+            {formatTime(row.time)}
+          </span>
+        </div>
+        {showControllerTurns && (
+          <PromptDebugDisclosure context={row.context} rawPrompt={row.raw_prompt} />
+        )}
+      </div>
+    );
+  }
+
+  if (row.type === "tool") {
+    return <ToolCallCard row={row} />;
+  }
+
+  if (row.type === "reasoning" && row.text) {
+    return <ReasoningDisclosure text={row.text} />;
+  }
+
+  if (row.type === "image" && row.images?.length) {
+    return (
+      <div className="js-msg-agent">
+        <div className="js-msg-avatar">
+          <Bot size={16} />
+        </div>
+        <div className="js-msg-agent-body">
+          {row.images.map((img, i) => (
+            <img
+              key={i}
+              src={`data:${img.mime_type};base64,${img.data}`}
+              alt="Agent image"
+              style={{
+                maxWidth: "100%",
+                maxHeight: "24rem",
+                border: "1px solid var(--cds-border-subtle-01)",
+              }}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (row.type === "text" && row.text) {
+    return (
+      <div className="js-msg-agent">
+        <div className="js-msg-avatar">
+          <Bot size={16} />
+        </div>
+        <div className="js-msg-agent-body">
+          <Markdown content={row.text} onJobshopLink={onJobshopLink} />
+          {(canForkThread || linkedThreads.length > 0) && (
+            <div className="js-row" style={{ marginTop: "0.25rem" }}>
+              {linkedThreads.map((th) => (
+                <Button
+                  key={th.id}
+                  kind="ghost"
+                  size="sm"
+                  renderIcon={Branch}
+                  onClick={() => onSelectThread?.(th)}
+                >
+                  {th.title || th.id.slice(0, 8)}
+                </Button>
+              ))}
+              {canForkThread && row.seq && onForkThread && (
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  renderIcon={Branch}
+                  onClick={() => onForkThread(row, (row.text || "").slice(0, 140))}
+                >
+                  Fork thread
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}, areTranscriptRowPropsEqual);
 
 export function TranscriptView({
   frames,
@@ -279,220 +559,19 @@ export function TranscriptView({
             </div>
           )}
 
-          {rows.map((row) => {
-            const role = roleOf(row);
-            const linkedThreads = row.seq ? threadsBySeq.get(row.seq) || [] : [];
-
-            if (row.error) {
-              return (
-                <InlineNotification
-                  key={row.key}
-                  kind="error"
-                  lowContrast
-                  title="Session error"
-                  subtitle={row.error}
-                  hideCloseButton
-                />
-              );
-            }
-
-            if (row.pending) {
-              return (
-                <div key={row.key} className="js-msg-human-wrap js-msg-human-wrap--self">
-                  <div className="js-msg-bubble js-msg-bubble--self" style={{ opacity: 0.85 }}>
-                    <div style={{ whiteSpace: "pre-wrap" }}>{row.pending.text}</div>
-                    {row.pending.attachments.length > 0 && (
-                      <div className="js-row" style={{ marginTop: "0.375rem" }}>
-                        {row.pending.attachments.map((name, i) => (
-                          <Tag key={i} type="cool-gray" size="sm">
-                            {name}
-                          </Tag>
-                        ))}
-                      </div>
-                    )}
-                    <div
-                      className="js-muted"
-                      style={{ fontSize: "0.6875rem", marginTop: "0.25rem" }}
-                    >
-                      {row.pending.state === "sending" ? "Sending…" : "Queued"}
-                    </div>
-                  </div>
-                </div>
-              );
-            }
-
-            if (role === "human") {
-              const msgs = row.messages || [];
-              const isNote = row.type === "note";
-              return (
-                <div key={row.key} className="js-stack" style={{ gap: "0.375rem" }}>
-                  {msgs.map((m) => {
-                    const who = m.origin?.author || senderOf(m.from, currentUser);
-                    const isSelf = who === "You" && !m.origin;
-                    return (
-                      <div
-                        key={m.id}
-                        className={cx(
-                          "js-msg-human-wrap",
-                          isSelf ? "js-msg-human-wrap--self" : "js-msg-human-wrap--other",
-                        )}
-                      >
-                        <div
-                          className={cx(
-                            "js-msg-bubble",
-                            isSelf && "js-msg-bubble--self",
-                            (isNote || m.passive) && "js-msg-bubble--note",
-                          )}
-                        >
-                          <div className="js-row-between" style={{ marginBottom: "0.25rem" }}>
-                            <div className="js-row" style={{ gap: "0.375rem" }}>
-                              <span style={{ fontSize: "0.75rem", fontWeight: 600 }}>{who}</span>
-                              {m.origin && (
-                                <Tag type="purple" size="sm">
-                                  {m.origin.gateway}
-                                </Tag>
-                              )}
-                              {(isNote || m.passive) && (
-                                <Tag type="gray" size="sm">
-                                  note
-                                </Tag>
-                              )}
-                            </div>
-                            <span className="js-muted" style={{ fontSize: "0.6875rem" }}>
-                              {formatTime(row.time)}
-                            </span>
-                          </div>
-                          <div style={{ whiteSpace: "pre-wrap" }}>
-                            <InlineText text={m.text} onJobshopLink={onJobshopLink} />
-                          </div>
-                          {(canForkThread || linkedThreads.length > 0) && (
-                            <div className="js-row" style={{ marginTop: "0.5rem" }}>
-                              {linkedThreads.map((th) => (
-                                <Button
-                                  key={th.id}
-                                  kind="ghost"
-                                  size="sm"
-                                  renderIcon={Branch}
-                                  onClick={() => onSelectThread?.(th)}
-                                >
-                                  {th.title || th.id.slice(0, 8)}
-                                </Button>
-                              ))}
-                              {canForkThread && row.seq && onForkThread && (
-                                <Button
-                                  kind="ghost"
-                                  size="sm"
-                                  renderIcon={Branch}
-                                  onClick={() => onForkThread(row, m.text.slice(0, 140))}
-                                >
-                                  Thread
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {showControllerTurns && (
-                    <PromptDebugDisclosure context={row.context} rawPrompt={row.raw_prompt} />
-                  )}
-                </div>
-              );
-            }
-
-            if (role === "controller") {
-              if (!showControllerTurns) return null;
-              return (
-                <div key={row.key} className="js-tool-card" style={{ padding: "0.5rem 0.75rem" }}>
-                  <div className="js-row-between">
-                    <span className="js-muted" style={{ fontSize: "0.75rem" }}>
-                      Controller turn started
-                    </span>
-                    <span className="js-muted" style={{ fontSize: "0.6875rem" }}>
-                      {formatTime(row.time)}
-                    </span>
-                  </div>
-                  {showControllerTurns && (
-                    <PromptDebugDisclosure context={row.context} rawPrompt={row.raw_prompt} />
-                  )}
-                </div>
-              );
-            }
-
-            // Agent output rows
-            if (row.type === "tool") {
-              return <ToolCallCard key={row.key} row={row} />;
-            }
-
-            if (row.type === "reasoning" && row.text) {
-              return <ReasoningDisclosure key={row.key} text={row.text} />;
-            }
-
-            if (row.type === "image" && row.images?.length) {
-              return (
-                <div key={row.key} className="js-msg-agent">
-                  <div className="js-msg-avatar">
-                    <Bot size={16} />
-                  </div>
-                  <div className="js-msg-agent-body">
-                    {row.images.map((img, i) => (
-                      <img
-                        key={i}
-                        src={`data:${img.mime_type};base64,${img.data}`}
-                        alt="Agent image"
-                        style={{
-                          maxWidth: "100%",
-                          maxHeight: "24rem",
-                          border: "1px solid var(--cds-border-subtle-01)",
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              );
-            }
-
-            if (row.type === "text" && row.text) {
-              return (
-                <div key={row.key} className="js-msg-agent">
-                  <div className="js-msg-avatar">
-                    <Bot size={16} />
-                  </div>
-                  <div className="js-msg-agent-body">
-                    <Markdown content={row.text} onJobshopLink={onJobshopLink} />
-                    {(canForkThread || linkedThreads.length > 0) && (
-                      <div className="js-row" style={{ marginTop: "0.25rem" }}>
-                        {linkedThreads.map((th) => (
-                          <Button
-                            key={th.id}
-                            kind="ghost"
-                            size="sm"
-                            renderIcon={Branch}
-                            onClick={() => onSelectThread?.(th)}
-                          >
-                            {th.title || th.id.slice(0, 8)}
-                          </Button>
-                        ))}
-                        {canForkThread && row.seq && onForkThread && (
-                          <Button
-                            kind="ghost"
-                            size="sm"
-                            renderIcon={Branch}
-                            onClick={() => onForkThread(row, (row.text || "").slice(0, 140))}
-                          >
-                            Fork thread
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            }
-
-            return null;
-          })}
+          {rows.map((row) => (
+            <TranscriptRowItem
+              key={row.key}
+              row={row}
+              linkedThreads={(row.seq ? threadsBySeq.get(row.seq) : undefined) || EMPTY_THREADS}
+              currentUser={currentUser}
+              showControllerTurns={showControllerTurns}
+              canForkThread={canForkThread}
+              onForkThread={onForkThread}
+              onSelectThread={onSelectThread}
+              onJobshopLink={onJobshopLink}
+            />
+          ))}
 
           {phase && (
             <div style={{ padding: "0.25rem 0" }}>
